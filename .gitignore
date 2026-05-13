@@ -1,12 +1,23 @@
-# unpacked plugin folders
-plugins/**/*
+# Ignore build artifacts and results
+/results/
+/build/
+/bin/
+/obj/
+/Debug/
+/Release/
+/*.o
+/*.obj
+/*.so
+/*.dll
+/*.exe
+/*.log
+/*.tmp
+/*.cache        
 
-# files directory where uploads go
-files
+# Ignore IDE and editor files
+/.vscode/
+/.idea/
 
-# DBMigrate plugin: generated SQL
-db/sql
-
-# AssetBundler plugin: generated bundles
-javascripts/bundles
-stylesheets/bundles
+# Ignore python env
+/venv/
+/.venv/

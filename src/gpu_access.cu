@@ -1,0 +1,180 @@
+#include "gpu_access.cuh"
+
+__global__ void gpu_init_kernel(uint64_t* data, size_t n) {
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    for (size_t i = tid; i < n; i += stride) {
+        data[i] = static_cast<uint64_t>(i + 1);
+    }
+}
+
+__global__ void gpu_sequential_write_kernel(uint64_t* data,
+                                            size_t n,
+                                            uint64_t* checksum) {
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    uint64_t local = 0;
+
+    for (size_t i = tid; i < n; i += stride) {
+        data[i] = static_cast<uint64_t>(i + 1);
+        local += data[i];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long*>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
+__global__ void gpu_sequential_read_kernel(const uint64_t* data,
+                                           size_t n,
+                                           uint64_t* checksum) {
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    uint64_t local = 0;
+
+    for (size_t i = tid; i < n; i += stride) {
+        local += data[i];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long*>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
+__global__ void gpu_random_read_kernel(const uint64_t* data,
+                                       const uint32_t* indices,
+                                       size_t n,
+                                       uint64_t* checksum) {
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    uint64_t local = 0;
+
+    for (size_t i = tid; i < n; i += stride) {
+        local += data[indices[i]];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long*>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
+GpuLaunchConfig make_gpu_launch_config() {
+    GpuLaunchConfig config;
+
+    config.block_size = 256;
+
+    int device_id = 0;
+    cudaDeviceProp prop{};
+
+    CUDA_CHECK(cudaGetDevice(&device_id));
+    CUDA_CHECK(cudaGetDeviceProperties(&prop, device_id));
+
+    config.grid_size = std::max(1, prop.multiProcessorCount * 8);
+
+    return config;
+}
+
+void gpu_initialize(uint64_t* data, size_t n, const GpuLaunchConfig& config) {
+    gpu_init_kernel<<<config.grid_size, config.block_size>>>(data, n);
+
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+uint64_t gpu_run_access(uint64_t* data,
+                        size_t n,
+                        AccessPattern pattern,
+                        const std::vector<uint32_t>* indices_host,
+                        const GpuLaunchConfig& config,
+                        double* access_time_us) {
+    if (access_time_us == nullptr) {
+        throw std::runtime_error("gpu_run_access received null access_time_us pointer");
+    }
+
+    uint64_t* checksum_dev = nullptr;
+    CUDA_CHECK(cudaMallocManaged(&checksum_dev, sizeof(uint64_t)));
+
+    *checksum_dev = 0;
+    CUDA_CHECK(cudaDeviceSynchronize());
+
+    uint32_t* indices_dev = nullptr;
+
+    if (pattern == AccessPattern::RandomRead) {
+        if (indices_host == nullptr) {
+            CUDA_CHECK(cudaFree(checksum_dev));
+            throw std::runtime_error("RandomRead requires indices_host");
+        }
+
+        CUDA_CHECK(cudaMalloc(&indices_dev,
+                              indices_host->size() * sizeof(uint32_t)));
+
+        CUDA_CHECK(cudaMemcpy(indices_dev,
+                              indices_host->data(),
+                              indices_host->size() * sizeof(uint32_t),
+                              cudaMemcpyHostToDevice));
+
+        CUDA_CHECK(cudaDeviceSynchronize());
+    }
+
+    cudaEvent_t start;
+    cudaEvent_t stop;
+
+    CUDA_CHECK(cudaEventCreate(&start));
+    CUDA_CHECK(cudaEventCreate(&stop));
+
+    CUDA_CHECK(cudaEventRecord(start));
+
+    if (pattern == AccessPattern::SequentialWrite) {
+        gpu_sequential_write_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            n,
+            checksum_dev
+        );
+    } else if (pattern == AccessPattern::SequentialRead) {
+        gpu_sequential_read_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            n,
+            checksum_dev
+        );
+    } else if (pattern == AccessPattern::RandomRead) {
+        gpu_random_read_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            indices_dev,
+            n,
+            checksum_dev
+        );
+    } else {
+        CUDA_CHECK(cudaEventDestroy(start));
+        CUDA_CHECK(cudaEventDestroy(stop));
+        CUDA_CHECK(cudaFree(checksum_dev));
+
+        if (indices_dev) {
+            CUDA_CHECK(cudaFree(indices_dev));
+        }
+
+        throw std::runtime_error("Unsupported GPU access pattern");
+    }
+
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaEventRecord(stop));
+    CUDA_CHECK(cudaEventSynchronize(stop));
+
+    float elapsed_ms = 0.0f;
+    CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, start, stop));
+
+    *access_time_us = static_cast<double>(elapsed_ms) * 1000.0;
+
+    uint64_t checksum = *checksum_dev;
+
+    CUDA_CHECK(cudaEventDestroy(start));
+    CUDA_CHECK(cudaEventDestroy(stop));
+
+    if (indices_dev) {
+        CUDA_CHECK(cudaFree(indices_dev));
+    }
+
+    CUDA_CHECK(cudaFree(checksum_dev));
+
+    return checksum;
+}

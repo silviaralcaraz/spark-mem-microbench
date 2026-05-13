@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+SIZE_ORDER = {
+    "4KiB": 4 * 1024,
+    "64KiB": 64 * 1024,
+    "1MiB": 1 * 1024**2,
+    "16MiB": 16 * 1024**2,
+    "256MiB": 256 * 1024**2,
+    "1GiB": 1 * 1024**3,
+}
+
+
+def cv_percent(x: pd.Series) -> float:
+    mean = x.mean()
+    if mean == 0:
+        return np.nan
+    return 100.0 * x.std(ddof=1) / mean
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Summarize CUDA memory benchmark CSV results."
+    )
+
+    parser.add_argument(
+        "--input",
+        required=True,
+        help="Input benchmark CSV file.",
+    )
+
+    parser.add_argument(
+        "--output",
+        default="results/summary_memory_bench.csv",
+        help="Output summary CSV file.",
+    )
+
+    args = parser.parse_args()
+
+    input_path = Path(args.input)
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(input_path)
+    df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
+
+    if df.empty:
+        raise RuntimeError("No valid non-warmup rows found.")
+
+    df["size_order"] = df["size_label"].map(SIZE_ORDER)
+    df["total_time_us"] = (
+        df["alloc_time_us"]
+        + df["prefetch_time_us"]
+        + df["access_time_us"]
+        + df["free_time_us"]
+    )
+
+    group_cols = [
+        "allocator",
+        "access_device",
+        "access_pattern",
+        "touch_mode",
+        "managed_policy",
+        "size_label",
+        "size_order",
+    ]
+
+    summary = (
+        df.groupby(group_cols)
+        .agg(
+            reps=("access_time_us", "count"),
+
+            alloc_median_us=("alloc_time_us", "median"),
+            alloc_mean_us=("alloc_time_us", "mean"),
+            alloc_cv_percent=("alloc_time_us", cv_percent),
+
+            prefetch_median_us=("prefetch_time_us", "median"),
+            prefetch_mean_us=("prefetch_time_us", "mean"),
+            prefetch_cv_percent=("prefetch_time_us", cv_percent),
+
+            access_median_us=("access_time_us", "median"),
+            access_mean_us=("access_time_us", "mean"),
+            access_cv_percent=("access_time_us", cv_percent),
+
+            free_median_us=("free_time_us", "median"),
+            free_mean_us=("free_time_us", "mean"),
+            free_cv_percent=("free_time_us", cv_percent),
+
+            total_median_us=("total_time_us", "median"),
+            total_mean_us=("total_time_us", "mean"),
+            total_cv_percent=("total_time_us", cv_percent),
+
+            bandwidth_median_gb_s=("bandwidth_gb_s", "median"),
+            bandwidth_mean_gb_s=("bandwidth_gb_s", "mean"),
+            bandwidth_cv_percent=("bandwidth_gb_s", cv_percent),
+        )
+        .reset_index()
+        .sort_values(
+            [
+                "allocator",
+                "access_device",
+                "access_pattern",
+                "touch_mode",
+                "managed_policy",
+                "size_order",
+            ]
+        )
+    )
+
+    summary = summary.drop(columns=["size_order"])
+
+    float_cols = summary.select_dtypes(include=["float64", "float32"]).columns
+    summary[float_cols] = summary[float_cols].round(3)
+
+    print("\n=== FULL SUMMARY ===\n")
+    print(summary.to_string(index=False))
+
+    summary.to_csv(output_path, index=False)
+    print(f"\nSaved: {output_path}")
+
+
+if __name__ == "__main__":
+    main()

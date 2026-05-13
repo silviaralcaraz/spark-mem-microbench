@@ -1,0 +1,157 @@
+#include "utils.hpp"
+
+std::string allocator_to_string(MemAllocator kind)
+{
+    switch (kind)
+    {
+    case MemAllocator::Malloc:
+        return "malloc";
+    case MemAllocator::CudaMalloc:
+        return "cudaMalloc";
+    case MemAllocator::CudaMallocManaged:
+        return "cudaMallocManaged";
+    }
+
+    return "unknown";
+}
+
+std::string device_to_string(AccessDevice device)
+{
+    switch (device)
+    {
+    case AccessDevice::CPU:
+        return "CPU";
+    case AccessDevice::GPU:
+        return "GPU";
+    }
+
+    return "unknown";
+}
+
+std::string pattern_to_string(AccessPattern pattern)
+{
+    switch (pattern)
+    {
+    case AccessPattern::SequentialWrite:
+        return "sequential_write";
+    case AccessPattern::SequentialRead:
+        return "sequential_read";
+    case AccessPattern::RandomRead:
+        return "random_read";
+    }
+
+    return "unknown";
+}
+
+std::string touch_mode_to_string(TouchMode mode)
+{
+    switch (mode)
+    {
+    case TouchMode::Cold:
+        return "cold";
+    case TouchMode::Warm:
+        return "warm";
+    }
+
+    return "unknown";
+}
+
+std::string managed_policy_to_string(ManagedPolicy policy)
+{
+    switch (policy)
+    {
+    case ManagedPolicy::NotApplicable:
+        return "not_applicable";
+    case ManagedPolicy::NoPrefetch:
+        return "no_prefetch";
+    case ManagedPolicy::PrefetchToCPU:
+        return "prefetch_to_cpu";
+    case ManagedPolicy::PrefetchToGPU:
+        return "prefetch_to_gpu";
+    }
+
+    return "unknown";
+}
+
+std::string size_label(size_t bytes)
+{
+    std::ostringstream oss;
+
+    if (bytes >= (1ull << 30) && bytes % (1ull << 30) == 0)
+    {
+        oss << (bytes >> 30) << "GiB";
+    }
+    else if (bytes >= (1ull << 20) && bytes % (1ull << 20) == 0)
+    {
+        oss << (bytes >> 20) << "MiB";
+    }
+    else if (bytes >= (1ull << 10) && bytes % (1ull << 10) == 0)
+    {
+        oss << (bytes >> 10) << "KiB";
+    }
+    else
+    {
+        oss << bytes << "B";
+    }
+
+    return oss.str();
+}
+
+bool is_valid_combination(MemAllocator allocator, AccessDevice device)
+{
+    if (allocator == MemAllocator::Malloc && device == AccessDevice::GPU)
+    {
+        return false;
+    }
+
+    if (allocator == MemAllocator::CudaMalloc && device == AccessDevice::CPU)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+bool is_valid_managed_policy(MemAllocator allocator,
+                             AccessDevice device,
+                             ManagedPolicy policy)
+{
+    if (allocator != MemAllocator::CudaMallocManaged)
+    {
+        return policy == ManagedPolicy::NotApplicable;
+    }
+
+    if (policy == ManagedPolicy::NotApplicable)
+    {
+        return false;
+    }
+
+    if (policy == ManagedPolicy::NoPrefetch)
+    {
+        return true;
+    }
+
+    if (policy == ManagedPolicy::PrefetchToCPU)
+    {
+        return device == AccessDevice::CPU;
+    }
+
+    if (policy == ManagedPolicy::PrefetchToGPU)
+    {
+        return device == AccessDevice::GPU;
+    }
+
+    return false;
+}
+
+bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode)
+{
+    if (touch_mode == TouchMode::Cold &&
+        (pattern == AccessPattern::SequentialRead ||
+         pattern == AccessPattern::RandomRead))
+    {
+        return false;
+    }
+
+    return true;
+}

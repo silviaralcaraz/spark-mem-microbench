@@ -1,0 +1,121 @@
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Compare cudaMallocManaged GPU prefetch policies."
+    )
+
+    parser.add_argument(
+        "--input",
+        required=True,
+        help="Input benchmark CSV file.",
+    )
+
+    parser.add_argument(
+        "--pattern",
+        default="sequential_write",
+        help="Access pattern to inspect.",
+    )
+
+    parser.add_argument(
+        "--sizes",
+        nargs="+",
+        default=["256MiB", "1GiB"],
+        help="Sizes to inspect.",
+    )
+
+    args = parser.parse_args()
+
+    df = pd.read_csv(args.input)
+
+    df = df[
+        (df["warmup"] == False)
+        & (df["status"] == "ok")
+        & (df["allocator"] == "cudaMallocManaged")
+        & (df["access_device"] == "GPU")
+        & (df["access_pattern"] == args.pattern)
+        & (df["size_label"].isin(args.sizes))
+    ].copy()
+
+    if df.empty:
+        raise RuntimeError("No rows matched the selected filters.")
+
+    df["total_time_us"] = (
+        df["alloc_time_us"]
+        + df["prefetch_time_us"]
+        + df["access_time_us"]
+        + df["free_time_us"]
+    )
+
+    group_cols = [
+        "size_label",
+        "touch_mode",
+        "managed_policy",
+    ]
+
+    summary = (
+        df.groupby(group_cols)
+        .agg(
+            reps=("access_time_us", "count"),
+            alloc_median_us=("alloc_time_us", "median"),
+            prefetch_median_us=("prefetch_time_us", "median"),
+            access_median_us=("access_time_us", "median"),
+            free_median_us=("free_time_us", "median"),
+            total_median_us=("total_time_us", "median"),
+            bandwidth_median_gb_s=("bandwidth_gb_s", "median"),
+        )
+        .reset_index()
+    )
+
+    print("\n=== Managed-memory GPU summary ===\n")
+    print(summary.round(3).to_string(index=False))
+
+    rows = []
+
+    for size_label in args.sizes:
+        for touch_mode in ["cold", "warm"]:
+            base = summary[
+                (summary["size_label"] == size_label)
+                & (summary["touch_mode"] == touch_mode)
+                & (summary["managed_policy"] == "no_prefetch")
+            ]
+
+            pref = summary[
+                (summary["size_label"] == size_label)
+                & (summary["touch_mode"] == touch_mode)
+                & (summary["managed_policy"] == "prefetch_to_gpu")
+            ]
+
+            if base.empty or pref.empty:
+                continue
+
+            base = base.iloc[0]
+            pref = pref.iloc[0]
+
+            rows.append(
+                {
+                    "size_label": size_label,
+                    "touch_mode": touch_mode,
+                    "no_prefetch_access_us": base["access_median_us"],
+                    "prefetch_access_us": pref["access_median_us"],
+                    "access_speedup": base["access_median_us"] / pref["access_median_us"],
+                    "no_prefetch_total_us": base["total_median_us"],
+                    "prefetch_total_us": pref["total_median_us"],
+                    "total_speedup": base["total_median_us"] / pref["total_median_us"],
+                    "prefetch_cost_us": pref["prefetch_median_us"],
+                }
+            )
+
+    comparison = pd.DataFrame(rows)
+
+    if not comparison.empty:
+        print("\n=== Prefetch speedups ===\n")
+        print(comparison.round(3).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

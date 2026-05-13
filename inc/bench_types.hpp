@@ -1,0 +1,88 @@
+/**
+ * @file bench_types.hpp
+ * @author Silvia 
+ * @brief 
+ * @version 0.1
+ * @date 13-05-2026
+ * 
+ * @copyright Copyright (c) 2026
+ * 
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+enum class MemAllocator {
+    Malloc,
+    CudaMalloc,
+    CudaMallocManaged
+};
+
+enum class AccessDevice {
+    CPU,
+    GPU
+};
+
+enum class AccessPattern {
+    SequentialWrite,
+    SequentialRead,
+    RandomRead
+};
+
+enum class TouchMode {
+    Cold,
+    Warm
+};
+
+enum class ManagedPolicy {
+    NotApplicable,
+    NoPrefetch,
+    PrefetchToCPU,
+    PrefetchToGPU
+};
+
+struct SparkMemoryInfo {
+    long mem_available_kb = -1;
+    long swap_free_kb = -1;
+    long huge_pages_total = -1;
+    long huge_pages_free = -1;
+    long huge_page_size_kb = -1;
+
+    long estimated_allocatable_kb() const;
+};
+
+struct CudaMemoryInfo {
+    size_t free_bytes = 0;
+    size_t total_bytes = 0;
+};
+
+struct BenchmarkRow {
+    std::string allocator;
+    std::string access_device;
+    std::string access_pattern;
+    std::string touch_mode;
+    std::string managed_policy;
+
+    size_t size_bytes = 0;
+    std::string size_label;
+    int repetition = 0;
+    bool warmup = false;
+
+    double alloc_time_us = 0.0;
+    double prefetch_time_us = 0.0;
+    double free_time_us = 0.0;
+    double access_time_us = 0.0;
+    double bandwidth_gb_s = 0.0;
+
+    uint64_t checksum = 0;
+    std::string status = "ok";
+
+    long spark_mem_available_kb = -1;
+    long spark_swap_free_kb = -1;
+    long spark_estimated_allocatable_kb = -1;
+
+    size_t cuda_mem_free_bytes = 0;
+    size_t cuda_mem_total_bytes = 0;
+};

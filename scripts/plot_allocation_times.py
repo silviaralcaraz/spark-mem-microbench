@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+
+import argparse
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import pandas as pd
+
+
+SIZE_ORDER = {
+    "4KiB": 4 * 1024,
+    "64KiB": 64 * 1024,
+    "1MiB": 1 * 1024**2,
+    "16MiB": 16 * 1024**2,
+    "256MiB": 256 * 1024**2,
+    "1GiB": 1 * 1024**3,
+}
+
+
+def sanitize_filename(value: str) -> str:
+    return (
+        value.replace(" ", "_")
+        .replace("/", "-")
+        .replace(":", "-")
+        .replace("+", "plus")
+    )
+
+
+def label_for_row(row: pd.Series) -> str:
+    base = f"{row['allocator']} | {row['access_device']} | {row['touch_mode']}"
+
+    if row["managed_policy"] != "not_applicable":
+        base += f" | {row['managed_policy']}"
+
+    return base
+
+
+def plot_metric(summary: pd.DataFrame, metric: str, ylabel: str, output_file: Path) -> None:
+    fig, ax = plt.subplots(figsize=(11, 6))
+
+    combo_cols = [
+        "allocator",
+        "access_device",
+        "touch_mode",
+        "managed_policy",
+    ]
+
+    for combo, combo_df in summary.groupby(combo_cols):
+        combo_df = combo_df.sort_values("size_order")
+        first_row = combo_df.iloc[0]
+        label = label_for_row(first_row)
+
+        ax.plot(
+            combo_df["size_label"],
+            combo_df[metric],
+            marker="o",
+            label=label,
+        )
+
+    ax.set_title(ylabel)
+    ax.set_xlabel("Buffer size")
+    ax.set_ylabel(ylabel)
+    ax.grid(True, axis="y", alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+
+    fig.savefig(output_file, dpi=200)
+    plt.close(fig)
+
+    print(f"Saved: {output_file}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Plot allocation, prefetch, free, and total times."
+    )
+
+    parser.add_argument(
+        "--input",
+        required=True,
+        help="Input benchmark CSV file.",
+    )
+
+    parser.add_argument(
+        "--output-dir",
+        default="results/plots/times",
+        help="Directory where PNG plots will be written.",
+    )
+
+    parser.add_argument(
+        "--pattern",
+        default="sequential_write",
+        help="Access pattern to use for time plots.",
+    )
+
+    parser.add_argument(
+        "--large-only",
+        action="store_true",
+        help="Only plot 16MiB and larger.",
+    )
+
+    args = parser.parse_args()
+
+    input_path = Path(args.input)
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(input_path)
+    df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
+
+    if df.empty:
+        raise RuntimeError("No valid non-warmup rows found.")
+
+    df = df[df["access_pattern"] == args.pattern].copy()
+
+    if df.empty:
+        raise RuntimeError(f"No rows found for access pattern: {args.pattern}")
+
+    df["size_order"] = df["size_label"].map(SIZE_ORDER)
+
+    if args.large_only:
+        df = df[df["size_order"] >= 16 * 1024**2]
+
+    df["total_time_us"] = (
+        df["alloc_time_us"]
+        + df["prefetch_time_us"]
+        + df["access_time_us"]
+        + df["free_time_us"]
+    )
+
+    group_cols = [
+        "allocator",
+        "access_device",
+        "touch_mode",
+        "managed_policy",
+        "size_label",
+        "size_order",
+    ]
+
+    summary = (
+        df.groupby(group_cols)
+        .agg(
+            alloc_median_us=("alloc_time_us", "median"),
+            prefetch_median_us=("prefetch_time_us", "median"),
+            access_median_us=("access_time_us", "median"),
+            free_median_us=("free_time_us", "median"),
+            total_median_us=("total_time_us", "median"),
+            reps=("access_time_us", "count"),
+        )
+        .reset_index()
+        .sort_values(["size_order"])
+    )
+
+    suffix = sanitize_filename(args.pattern)
+
+    plot_metric(
+        summary,
+        "alloc_median_us",
+        f"Median allocation time [us] - {args.pattern}",
+        output_dir / f"allocation_time_{suffix}.png",
+    )
+
+    plot_metric(
+        summary,
+        "prefetch_median_us",
+        f"Median prefetch time [us] - {args.pattern}",
+        output_dir / f"prefetch_time_{suffix}.png",
+    )
+
+    plot_metric(
+        summary,
+        "access_median_us",
+        f"Median access time [us] - {args.pattern}",
+        output_dir / f"access_time_{suffix}.png",
+    )
+
+    plot_metric(
+        summary,
+        "free_median_us",
+        f"Median free time [us] - {args.pattern}",
+        output_dir / f"free_time_{suffix}.png",
+    )
+
+    plot_metric(
+        summary,
+        "total_median_us",
+        f"Median total time [us] - {args.pattern}",
+        output_dir / f"total_time_{suffix}.png",
+    )
+
+
+if __name__ == "__main__":
+    main()
