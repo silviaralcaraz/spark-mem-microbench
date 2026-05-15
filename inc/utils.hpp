@@ -15,6 +15,7 @@
 #include <string>
 
 #include "bench_types.hpp"
+#include "constants.hpp"
 
 std::string allocator_to_string(MemAllocator kind);
 std::string device_to_string(AccessDevice device);

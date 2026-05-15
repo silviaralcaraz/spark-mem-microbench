@@ -77,15 +77,15 @@ std::string size_label(size_t bytes)
 {
     std::ostringstream oss;
 
-    if (bytes >= (1ull << 30) && bytes % (1ull << 30) == 0)
+    if (bytes >= bench::GiB && bytes % bench::GiB == 0)
     {
         oss << (bytes >> 30) << "GiB";
     }
-    else if (bytes >= (1ull << 20) && bytes % (1ull << 20) == 0)
+    else if (bytes >= bench::MiB && bytes % bench::MiB == 0)
     {
         oss << (bytes >> 20) << "MiB";
     }
-    else if (bytes >= (1ull << 10) && bytes % (1ull << 10) == 0)
+    else if (bytes >= bench::KiB && bytes % bench::KiB == 0)
     {
         oss << (bytes >> 10) << "KiB";
     }

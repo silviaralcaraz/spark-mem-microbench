@@ -1,14 +1,8 @@
 #include "cpu_access.hpp"
 
-#include <algorithm>
-#include <limits>
-#include <numeric>
-#include <random>
-#include <stdexcept>
-
-uint64_t cpu_sequential_write(uint64_t *data, size_t n)
+bench::data_t cpu_sequential_write(bench::data_t *data, size_t n)
 {
-    uint64_t checksum = 0;
+    bench::data_t checksum = 0;
 
     for (size_t i = 0; i < n; ++i)
     {
@@ -31,8 +25,9 @@ uint64_t cpu_sequential_read(const uint64_t *data, size_t n)
     return checksum;
 }
 
-uint64_t cpu_random_read(const uint64_t *data,
-                         const std::vector<uint32_t> &indices)
+bench::data_t cpu_random_read(
+    const bench::data_t *data,
+    const std::vector<bench::index_t> &indices)
 {
     uint64_t checksum = 0;
 
@@ -44,18 +39,18 @@ uint64_t cpu_random_read(const uint64_t *data,
     return checksum;
 }
 
-std::vector<uint32_t> make_random_indices(size_t n)
+std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed)
 {
-    if (n > static_cast<size_t>(std::numeric_limits<uint32_t>::max()))
+    if (n > static_cast<size_t>(std::numeric_limits<bench::index_t>::max()))
     {
         throw std::runtime_error(
-            "RandomRead uses uint32_t indices, but n exceeds uint32_t range");
+            "RandomRead uses bench::index_t, but n exceeds index_t range");
     }
 
-    std::vector<uint32_t> indices(n);
-    std::iota(indices.begin(), indices.end(), 0u);
+    std::vector<bench::index_t> indices(n);
+    std::iota(indices.begin(), indices.end(), static_cast<bench::index_t>(0));
 
-    std::mt19937_64 rng(12345);
+    std::mt19937_64 rng(seed);
     std::shuffle(indices.begin(), indices.end(), rng);
 
     return indices;

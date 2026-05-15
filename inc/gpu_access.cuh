@@ -26,11 +26,15 @@ struct GpuLaunchConfig
 
 GpuLaunchConfig make_gpu_launch_config();
 
-void gpu_initialize(uint64_t *data, size_t n, const GpuLaunchConfig &config);
+void gpu_initialize(bench::data_t* data,
+                    size_t n,
+                    const GpuLaunchConfig& config);
 
-uint64_t gpu_run_access(uint64_t *data,
-                        size_t n,
-                        AccessPattern pattern,
-                        const std::vector<uint32_t> *indices_host,
-                        const GpuLaunchConfig &config,
-                        double *access_time_us);
+bench::data_t gpu_run_access(
+    bench::data_t* data,
+    size_t n,
+    AccessPattern pattern,
+    const std::vector<bench::index_t>* indices_host,
+    const GpuLaunchConfig& config,
+    double* access_time_us
+);

@@ -1,11 +1,11 @@
 #include "gpu_access.cuh"
 
-__global__ void gpu_init_kernel(uint64_t* data, size_t n) {
+__global__ void gpu_init_kernel(bench::data_t* data, size_t n) {
     size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     size_t stride = blockDim.x * gridDim.x;
 
     for (size_t i = tid; i < n; i += stride) {
-        data[i] = static_cast<uint64_t>(i + 1);
+        data[i] = static_cast<bench::data_t>(i + 1);
     }
 }
 
@@ -42,14 +42,14 @@ __global__ void gpu_sequential_read_kernel(const uint64_t* data,
               static_cast<unsigned long long>(local));
 }
 
-__global__ void gpu_random_read_kernel(const uint64_t* data,
-                                       const uint32_t* indices,
+__global__ void gpu_random_read_kernel(const bench::data_t* data,
+                                       const bench::index_t* indices,
                                        size_t n,
-                                       uint64_t* checksum) {
+                                       bench::data_t* checksum) {
     size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     size_t stride = blockDim.x * gridDim.x;
 
-    uint64_t local = 0;
+    bench::data_t local = 0;
 
     for (size_t i = tid; i < n; i += stride) {
         local += data[indices[i]];
@@ -62,7 +62,7 @@ __global__ void gpu_random_read_kernel(const uint64_t* data,
 GpuLaunchConfig make_gpu_launch_config() {
     GpuLaunchConfig config;
 
-    config.block_size = 256;
+    config.block_size = bench::DEFAULT_GPU_BLOCK_SIZE;
 
     int device_id = 0;
     cudaDeviceProp prop{};
@@ -75,30 +75,30 @@ GpuLaunchConfig make_gpu_launch_config() {
     return config;
 }
 
-void gpu_initialize(uint64_t* data, size_t n, const GpuLaunchConfig& config) {
+void gpu_initialize(bench::data_t* data, size_t n, const GpuLaunchConfig& config) {
     gpu_init_kernel<<<config.grid_size, config.block_size>>>(data, n);
 
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
-uint64_t gpu_run_access(uint64_t* data,
+bench::data_t gpu_run_access(bench::data_t* data,
                         size_t n,
                         AccessPattern pattern,
-                        const std::vector<uint32_t>* indices_host,
+                        const std::vector<bench::index_t>* indices_host,
                         const GpuLaunchConfig& config,
                         double* access_time_us) {
     if (access_time_us == nullptr) {
         throw std::runtime_error("gpu_run_access received null access_time_us pointer");
     }
 
-    uint64_t* checksum_dev = nullptr;
-    CUDA_CHECK(cudaMallocManaged(&checksum_dev, sizeof(uint64_t)));
+    bench::data_t* checksum_dev = nullptr;
+    CUDA_CHECK(cudaMallocManaged(&checksum_dev, sizeof(bench::data_t)));
 
     *checksum_dev = 0;
     CUDA_CHECK(cudaDeviceSynchronize());
 
-    uint32_t* indices_dev = nullptr;
+    bench::index_t* indices_dev = nullptr;
 
     if (pattern == AccessPattern::RandomRead) {
         if (indices_host == nullptr) {
@@ -107,11 +107,11 @@ uint64_t gpu_run_access(uint64_t* data,
         }
 
         CUDA_CHECK(cudaMalloc(&indices_dev,
-                              indices_host->size() * sizeof(uint32_t)));
+                              indices_host->size() * sizeof(bench::index_t)));
 
         CUDA_CHECK(cudaMemcpy(indices_dev,
                               indices_host->data(),
-                              indices_host->size() * sizeof(uint32_t),
+                              indices_host->size() * sizeof(bench::index_t),
                               cudaMemcpyHostToDevice));
 
         CUDA_CHECK(cudaDeviceSynchronize());
@@ -165,7 +165,7 @@ uint64_t gpu_run_access(uint64_t* data,
 
     *access_time_us = static_cast<double>(elapsed_ms) * 1000.0;
 
-    uint64_t checksum = *checksum_dev;
+    bench::data_t checksum = *checksum_dev;
 
     CUDA_CHECK(cudaEventDestroy(start));
     CUDA_CHECK(cudaEventDestroy(stop));

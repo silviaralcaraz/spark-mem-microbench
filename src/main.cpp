@@ -6,6 +6,7 @@ int main(int argc, char **argv)
     try
     {
         BenchmarkConfig config = parse_args(argc, argv);
+        validate_config(config);
 
         CUDA_CHECK(cudaSetDevice(0));
         CUDA_CHECK(cudaFree(nullptr));

@@ -28,6 +28,10 @@ void print_help(const char *program_name)
         << "      Number of measured repetitions per configuration.\n"
         << "      Default: 30\n"
         << "\n"
+        << "  --random-seed <N>\n"
+        << "      Seed used to generate deterministic random-access permutations.\n"
+        << "      Default: " << bench::DEFAULT_RANDOM_SEED << "\n"
+        << "\n"
         << "-------------------------------------------\n"
         << "Benchmark dimensions currently compiled in:\n"
         << "\n"
@@ -79,8 +83,49 @@ void print_help(const char *program_name)
         << "      --warmup 5 \\\n"
         << "      --reps 30 \\\n"
         << "      --output results/spark_cuda_memory_bench.csv\n"
-        << "====================================================\n"        
+        << "====================================================\n"
         << "\n";
+}
+
+void validate_config(const BenchmarkConfig &config)
+{
+    if (config.warmup < 0)
+    {
+        throw std::runtime_error("warmup must be >= 0");
+    }
+
+    if (config.reps <= 0)
+    {
+        throw std::runtime_error("repetitions must be > 0");
+    }
+
+    if (config.sizes.empty())
+    {
+        throw std::runtime_error("at least one buffer size is required");
+    }
+
+    for (size_t size : config.sizes)
+    {
+        if (size < sizeof(uint64_t))
+        {
+            throw std::runtime_error("all buffer sizes must be >= sizeof(uint64_t)");
+        }
+    }
+
+    if (config.allocators.empty())
+    {
+        throw std::runtime_error("at least one allocator is required");
+    }
+
+    if (config.devices.empty())
+    {
+        throw std::runtime_error("at least one access device is required");
+    }
+
+    if (config.patterns.empty())
+    {
+        throw std::runtime_error("at least one access pattern is required");
+    }
 }
 
 BenchmarkConfig parse_args(int argc, char **argv)
@@ -117,6 +162,10 @@ BenchmarkConfig parse_args(int argc, char **argv)
         {
             config.reps = std::stoi(require_value(arg));
         }
+        else if (arg == "--random-seed")
+        {
+            config.random_seed = std::stoull(require_value(arg));
+        }
         else
         {
             throw std::runtime_error(
@@ -124,15 +173,55 @@ BenchmarkConfig parse_args(int argc, char **argv)
         }
     }
 
-    if (config.warmup < 0)
-    {
-        throw std::runtime_error("--warmup must be >= 0");
-    }
-
-    if (config.reps <= 0)
-    {
-        throw std::runtime_error("--reps must be > 0");
-    }
-
     return config;
+}
+
+std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &config)
+{
+    std::vector<ExperimentCase> cases;
+
+    for (MemAllocator allocator : config.allocators)
+    {
+        for (AccessDevice device : config.devices)
+        {
+            if (!is_valid_combination(allocator, device))
+            {
+                continue;
+            }
+
+            for (AccessPattern pattern : config.patterns)
+            {
+                for (TouchMode touch_mode : config.touch_modes)
+                {
+                    if (!is_valid_touch_pattern(pattern, touch_mode))
+                    {
+                        continue;
+                    }
+
+                    for (ManagedPolicy managed_policy : config.managed_policies)
+                    {
+                        if (!is_valid_managed_policy(allocator, device, managed_policy))
+                        {
+                            continue;
+                        }
+
+                        for (size_t size : config.sizes)
+                        {
+                            cases.push_back({
+                                allocator,
+                                device,
+                                pattern,
+                                touch_mode,
+                                managed_policy,
+                                size,
+                                config.random_seed
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return cases;
 }

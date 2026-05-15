@@ -1,101 +1,79 @@
 #include "bench_launcher.hpp"
 
-static double prefetch_managed_memory(uint64_t *data,
-                                      size_t bytes,
-                                      ManagedPolicy managed_policy)
+namespace
 {
-    if (managed_policy != ManagedPolicy::PrefetchToCPU &&
-        managed_policy != ManagedPolicy::PrefetchToGPU)
+
+    struct NormalizedSize
     {
-        return 0.0;
+        size_t n_elements = 0;
+        size_t n_bytes = 0;
+        bool valid = false;
+    };
+
+    struct AllocationPhase
+    {
+        void *ptr = nullptr;
+        double time_us = 0.0;
+    };
+
+    static NormalizedSize normalize_size(size_t requested_bytes)
+    {
+        NormalizedSize size;
+
+        if (requested_bytes < sizeof(bench::data_t))
+        {
+            return size;
+        }
+
+        size.n_elements = requested_bytes / sizeof(bench::data_t);
+        size.n_bytes = size.n_elements * sizeof(bench::data_t);
+        size.valid = true;
+
+        return size;
     }
 
-    cudaMemLocation location{};
-    unsigned int flags = 0;
-    cudaStream_t stream = 0;
-
-    if (managed_policy == ManagedPolicy::PrefetchToCPU)
+    static BenchmarkRow make_initial_row(const ExperimentCase &exp,
+                                         int repetition,
+                                         bool warmup)
     {
-        location.type = cudaMemLocationTypeHost;
-        location.id = 0;
-    }
-    else if (managed_policy == ManagedPolicy::PrefetchToGPU)
-    {
-        int device_id = 0;
-        CUDA_CHECK(cudaGetDevice(&device_id));
+        BenchmarkRow row;
 
-        location.type = cudaMemLocationTypeDevice;
-        location.id = device_id;
-    }
+        row.allocator = allocator_to_string(exp.allocator);
+        row.access_device = device_to_string(exp.device);
+        row.access_pattern = pattern_to_string(exp.pattern);
+        row.touch_mode = touch_mode_to_string(exp.touch_mode);
+        row.managed_policy = managed_policy_to_string(exp.managed_policy);
 
-    double p0 = now_us();
+        row.size_bytes = exp.size_bytes;
+        row.size_label = size_label(exp.size_bytes);
 
-    CUDA_CHECK(cudaMemPrefetchAsync(data, bytes, location, flags, stream));
-    CUDA_CHECK(cudaDeviceSynchronize());
+        row.repetition = repetition;
+        row.warmup = warmup;
+        row.random_seed = exp.random_seed;
 
-    double p1 = now_us();
-
-    return p1 - p0;
-}
-
-static void fill_memory_info(BenchmarkRow &row)
-{
-    SparkMemoryInfo spark_mem = read_spark_memory_info();
-    CudaMemoryInfo cuda_mem = read_cuda_memory_info();
-
-    row.spark_mem_available_kb = spark_mem.mem_available_kb;
-    row.spark_swap_free_kb = spark_mem.swap_free_kb;
-    row.spark_estimated_allocatable_kb = spark_mem.estimated_allocatable_kb();
-
-    row.cuda_mem_free_bytes = cuda_mem.free_bytes;
-    row.cuda_mem_total_bytes = cuda_mem.total_bytes;
-}
-
-BenchmarkRow run_one(MemAllocator allocator,
-                     AccessDevice device,
-                     AccessPattern pattern,
-                     TouchMode touch_mode,
-                     ManagedPolicy managed_policy,
-                     size_t bytes,
-                     int repetition,
-                     bool warmup)
-{
-    BenchmarkRow row;
-
-    row.allocator = allocator_to_string(allocator);
-    row.access_device = device_to_string(device);
-    row.access_pattern = pattern_to_string(pattern);
-    row.touch_mode = touch_mode_to_string(touch_mode);
-    row.managed_policy = managed_policy_to_string(managed_policy);
-    row.size_bytes = bytes;
-    row.size_label = size_label(bytes);
-    row.repetition = repetition;
-    row.warmup = warmup;
-
-    fill_memory_info(row);
-
-    if (bytes < sizeof(uint64_t))
-    {
-        row.status = "size_too_small";
         return row;
     }
 
-    size_t n = bytes / sizeof(uint64_t);
-    bytes = n * sizeof(uint64_t);
-
-    row.size_bytes = bytes;
-    row.size_label = size_label(bytes);
-
-    void *raw_ptr = nullptr;
-
-    try
+    static void fill_memory_info(BenchmarkRow &row)
     {
-        // ------------------------------------------------------------
-        // Allocation
-        // ------------------------------------------------------------
+        SparkMemoryInfo spark_mem = read_spark_memory_info();
+        CudaMemoryInfo cuda_mem = read_cuda_memory_info();
+
+        row.spark_mem_available_kb = spark_mem.mem_available_kb;
+        row.spark_swap_free_kb = spark_mem.swap_free_kb;
+        row.spark_estimated_allocatable_kb = spark_mem.estimated_allocatable_kb();
+
+        row.cuda_mem_free_bytes = cuda_mem.free_bytes;
+        row.cuda_mem_total_bytes = cuda_mem.total_bytes;
+    }
+
+    static AllocationPhase allocate_phase(MemAllocator allocator, size_t bytes)
+    {
+        AllocationPhase phase;
+
         double t0 = now_us();
 
-        raw_ptr = allocate_memory(allocator, bytes);
+        phase.ptr = allocate_memory(allocator, bytes);
 
         if (allocator != MemAllocator::Malloc)
         {
@@ -103,139 +81,19 @@ BenchmarkRow run_one(MemAllocator allocator,
         }
 
         double t1 = now_us();
-        row.alloc_time_us = t1 - t0;
 
-        auto *data = static_cast<uint64_t *>(raw_ptr);
+        phase.time_us = t1 - t0;
 
-        // ------------------------------------------------------------
-        // GPU launch config
-        // ------------------------------------------------------------
-        GpuLaunchConfig gpu_config;
+        return phase;
+    }
 
-        if (device == AccessDevice::GPU)
+    static double free_phase(MemAllocator allocator, void *&raw_ptr)
+    {
+        if (raw_ptr == nullptr)
         {
-            gpu_config = make_gpu_launch_config();
+            return 0.0;
         }
 
-        // ------------------------------------------------------------
-        // Warm pre-touch / initialization
-        // ------------------------------------------------------------
-        if (touch_mode == TouchMode::Warm)
-        {
-            if (device == AccessDevice::CPU)
-            {
-                cpu_sequential_write(data, n);
-            }
-            else
-            {
-                gpu_initialize(data, n, gpu_config);
-            }
-        }
-
-        // ------------------------------------------------------------
-        // Managed-memory prefetch
-        // ------------------------------------------------------------
-        if (allocator == MemAllocator::CudaMallocManaged)
-        {
-            row.prefetch_time_us = prefetch_managed_memory(
-                data,
-                bytes,
-                managed_policy);
-        }
-
-        // ------------------------------------------------------------
-        // CPU access benchmark
-        // ------------------------------------------------------------
-        if (device == AccessDevice::CPU)
-        {
-            if (pattern == AccessPattern::SequentialWrite)
-            {
-                double a0 = now_us();
-
-                row.checksum = cpu_sequential_write(data, n);
-
-                double a1 = now_us();
-                row.access_time_us = a1 - a0;
-            }
-
-            else if (pattern == AccessPattern::SequentialRead)
-            {
-                if (touch_mode == TouchMode::Cold)
-                {
-                    cpu_sequential_write(data, n);
-                }
-
-                double a0 = now_us();
-
-                row.checksum = cpu_sequential_read(data, n);
-
-                double a1 = now_us();
-                row.access_time_us = a1 - a0;
-            }
-
-            else if (pattern == AccessPattern::RandomRead)
-            {
-                if (touch_mode == TouchMode::Cold)
-                {
-                    cpu_sequential_write(data, n);
-                }
-
-                std::vector<uint32_t> indices = make_random_indices(n);
-
-                double a0 = now_us();
-
-                row.checksum = cpu_random_read(data, indices);
-
-                double a1 = now_us();
-                row.access_time_us = a1 - a0;
-            }
-        }
-
-        // ------------------------------------------------------------
-        // GPU access benchmark
-        // ------------------------------------------------------------
-        else if (device == AccessDevice::GPU)
-        {
-            std::vector<uint32_t> indices;
-
-            if (pattern == AccessPattern::SequentialRead ||
-                pattern == AccessPattern::RandomRead)
-            {
-                if (touch_mode == TouchMode::Cold)
-                {
-                    gpu_initialize(data, n, gpu_config);
-                }
-            }
-
-            if (pattern == AccessPattern::RandomRead)
-            {
-                indices = make_random_indices(n);
-            }
-
-            const std::vector<uint32_t> *indices_ptr =
-                pattern == AccessPattern::RandomRead ? &indices : nullptr;
-
-            row.checksum = gpu_run_access(
-                data,
-                n,
-                pattern,
-                indices_ptr,
-                gpu_config,
-                &row.access_time_us);
-        }
-
-        // ------------------------------------------------------------
-        // Bandwidth
-        // ------------------------------------------------------------
-        if (row.access_time_us > 0.0)
-        {
-            double seconds = row.access_time_us / 1e6;
-            row.bandwidth_gb_s = static_cast<double>(bytes) / seconds / 1e9;
-        }
-
-        // ------------------------------------------------------------
-        // Free
-        // ------------------------------------------------------------
         double f0 = now_us();
 
         free_memory(allocator, raw_ptr);
@@ -247,17 +105,334 @@ BenchmarkRow run_one(MemAllocator allocator,
         }
 
         double f1 = now_us();
-        row.free_time_us = f1 - f0;
+
+        return f1 - f0;
+    }
+
+    static GpuLaunchConfig make_optional_gpu_config(AccessDevice device)
+    {
+        if (device == AccessDevice::GPU)
+        {
+            return make_gpu_launch_config();
+        }
+
+        return GpuLaunchConfig{};
+    }
+
+    static void warm_memory(bench::data_t *data,
+                            size_t n,
+                            AccessDevice device,
+                            TouchMode touch_mode,
+                            const GpuLaunchConfig &gpu_config)
+    {
+        if (touch_mode != TouchMode::Warm)
+        {
+            return;
+        }
+
+        if (device == AccessDevice::CPU)
+        {
+            cpu_sequential_write(data, n);
+        }
+        else
+        {
+            gpu_initialize(data, n, gpu_config);
+        }
+    }
+
+    static double prefetch_managed_memory(bench::data_t *data,
+                                          size_t bytes,
+                                          ManagedPolicy managed_policy)
+    {
+        if (managed_policy != ManagedPolicy::PrefetchToCPU &&
+            managed_policy != ManagedPolicy::PrefetchToGPU)
+        {
+            return 0.0;
+        }
+
+        cudaMemLocation location{};
+        unsigned int flags = 0;
+        cudaStream_t stream = 0;
+
+        if (managed_policy == ManagedPolicy::PrefetchToCPU)
+        {
+            location.type = cudaMemLocationTypeHost;
+            location.id = 0;
+        }
+        else if (managed_policy == ManagedPolicy::PrefetchToGPU)
+        {
+            int device_id = 0;
+            CUDA_CHECK(cudaGetDevice(&device_id));
+
+            location.type = cudaMemLocationTypeDevice;
+            location.id = device_id;
+        }
+
+        double p0 = now_us();
+
+        CUDA_CHECK(cudaMemPrefetchAsync(data, bytes, location, flags, stream));
+        CUDA_CHECK(cudaDeviceSynchronize());
+
+        double p1 = now_us();
+
+        return p1 - p0;
+    }
+
+    static bench::data_t run_cpu_access_phase(bench::data_t *data,
+                                              size_t n,
+                                              AccessPattern pattern,
+                                              TouchMode touch_mode,
+                                              uint64_t random_seed,
+                                              double *access_time_us)
+    {
+        if (access_time_us == nullptr)
+        {
+            throw std::runtime_error("run_cpu_access_phase received null access_time_us pointer");
+        }
+
+        if (pattern == AccessPattern::SequentialWrite)
+        {
+            double a0 = now_us();
+
+            bench::data_t checksum = cpu_sequential_write(data, n);
+
+            double a1 = now_us();
+            *access_time_us = a1 - a0;
+
+            return checksum;
+        }
+
+        if (pattern == AccessPattern::SequentialRead)
+        {
+            if (touch_mode == TouchMode::Cold)
+            {
+                cpu_sequential_write(data, n);
+            }
+
+            double a0 = now_us();
+
+            bench::data_t checksum = cpu_sequential_read(data, n);
+
+            double a1 = now_us();
+            *access_time_us = a1 - a0;
+
+            return checksum;
+        }
+
+        if (pattern == AccessPattern::RandomRead)
+        {
+            if (touch_mode == TouchMode::Cold)
+            {
+                cpu_sequential_write(data, n);
+            }
+
+            std::vector<bench::index_t> indices =
+                make_random_indices(n, random_seed);
+
+            double a0 = now_us();
+
+            bench::data_t checksum = cpu_random_read(data, indices);
+
+            double a1 = now_us();
+            *access_time_us = a1 - a0;
+
+            return checksum;
+        }
+
+        throw std::runtime_error("Unsupported CPU access pattern");
+    }
+
+    static void prepare_gpu_read_input_if_needed(bench::data_t *data,
+                                                 size_t n,
+                                                 AccessPattern pattern,
+                                                 TouchMode touch_mode,
+                                                 const GpuLaunchConfig &gpu_config)
+    {
+        if (touch_mode != TouchMode::Cold)
+        {
+            return;
+        }
+
+        if (pattern == AccessPattern::SequentialRead ||
+            pattern == AccessPattern::RandomRead)
+        {
+            gpu_initialize(data, n, gpu_config);
+        }
+    }
+
+    static bench::data_t run_gpu_access_phase(bench::data_t *data,
+                                              size_t n,
+                                              AccessPattern pattern,
+                                              TouchMode touch_mode,
+                                              uint64_t random_seed,
+                                              const GpuLaunchConfig &gpu_config,
+                                              double *access_time_us)
+    {
+        prepare_gpu_read_input_if_needed(
+            data,
+            n,
+            pattern,
+            touch_mode,
+            gpu_config);
+
+        std::vector<bench::index_t> indices;
+
+        if (pattern == AccessPattern::RandomRead)
+        {
+            indices = make_random_indices(n, random_seed);
+        }
+
+        const std::vector<bench::index_t> *indices_ptr =
+            pattern == AccessPattern::RandomRead ? &indices : nullptr;
+
+        return gpu_run_access(
+            data,
+            n,
+            pattern,
+            indices_ptr,
+            gpu_config,
+            access_time_us);
+    }
+
+    static bench::data_t run_access_phase(bench::data_t *data,
+                                          size_t n,
+                                          AccessDevice device,
+                                          AccessPattern pattern,
+                                          TouchMode touch_mode,
+                                          uint64_t random_seed,
+                                          const GpuLaunchConfig &gpu_config,
+                                          double *access_time_us)
+    {
+        if (device == AccessDevice::CPU)
+        {
+            return run_cpu_access_phase(
+                data,
+                n,
+                pattern,
+                touch_mode,
+                random_seed,
+                access_time_us);
+        }
+
+        if (device == AccessDevice::GPU)
+        {
+            return run_gpu_access_phase(
+                data,
+                n,
+                pattern,
+                touch_mode,
+                random_seed,
+                gpu_config,
+                access_time_us);
+        }
+
+        throw std::runtime_error("Unsupported access device");
+    }
+
+    static double compute_bandwidth_gb_s(size_t bytes, double access_time_us)
+    {
+        if (access_time_us <= 0.0)
+        {
+            return 0.0;
+        }
+
+        double seconds = access_time_us / 1e6;
+
+        return static_cast<double>(bytes) / seconds / 1e9;
+    }
+
+    static void print_progress(const BenchmarkRow &row,
+                               int repetition,
+                               bool is_warmup)
+    {
+        std::cout << row.allocator << " "
+                  << row.access_device << " "
+                  << row.access_pattern << " "
+                  << row.touch_mode << " "
+                  << row.managed_policy << " "
+                  << row.size_label << " "
+                  << "seed=" << row.random_seed << " "
+                  << "rep=" << repetition << " "
+                  << "warmup=" << (is_warmup ? "true" : "false") << " "
+                  << "prefetch_us=" << row.prefetch_time_us << " "
+                  << "access_us=" << row.access_time_us << " "
+                  << "bandwidth_GB_s=" << row.bandwidth_gb_s << " "
+                  << "status=" << row.status << "\n";
+    }
+
+} // namespace
+
+BenchmarkRow run_one(const ExperimentCase &exp,
+                     int repetition,
+                     bool warmup)
+{
+    BenchmarkRow row = make_initial_row(exp, repetition, warmup);
+
+    fill_memory_info(row);
+
+    NormalizedSize size = normalize_size(exp.size_bytes);
+
+    if (!size.valid)
+    {
+        row.status = "size_too_small";
+        return row;
+    }
+
+    row.size_bytes = size.n_bytes;
+    row.size_label = size_label(size.n_bytes);
+
+    void *raw_ptr = nullptr;
+
+    try
+    {
+        AllocationPhase allocation = allocate_phase(exp.allocator, size.n_bytes);
+        raw_ptr = allocation.ptr;
+        row.alloc_time_us = allocation.time_us;
+
+        auto *data = static_cast<bench::data_t *>(raw_ptr);
+
+        GpuLaunchConfig gpu_config = make_optional_gpu_config(exp.device);
+
+        warm_memory(
+            data,
+            size.n_elements,
+            exp.device,
+            exp.touch_mode,
+            gpu_config);
+
+        if (exp.allocator == MemAllocator::CudaMallocManaged)
+        {
+            row.prefetch_time_us = prefetch_managed_memory(
+                data,
+                size.n_bytes,
+                exp.managed_policy);
+        }
+
+        row.checksum = run_access_phase(
+            data,
+            size.n_elements,
+            exp.device,
+            exp.pattern,
+            exp.touch_mode,
+            exp.random_seed,
+            gpu_config,
+            &row.access_time_us);
+
+        row.bandwidth_gb_s = compute_bandwidth_gb_s(
+            size.n_bytes,
+            row.access_time_us);
+
+        row.free_time_us = free_phase(exp.allocator, raw_ptr);
     }
     catch (const std::exception &e)
     {
         row.status = e.what();
 
-        if (raw_ptr)
+        if (raw_ptr != nullptr)
         {
             try
             {
-                free_memory(allocator, raw_ptr);
+                free_phase(exp.allocator, raw_ptr);
             }
             catch (...)
             {
@@ -279,75 +454,21 @@ void run_benchmark(const BenchmarkConfig &config)
 
     write_csv_header(csv);
 
-    for (MemAllocator allocator : config.allocators)
+    auto cases = generate_experiment_cases(config);
+
+    for (const ExperimentCase &exp : cases)
     {
-        for (AccessDevice device : config.devices)
+        int total_runs = config.warmup + config.reps;
+
+        for (int r = 0; r < total_runs; ++r)
         {
-            if (!is_valid_combination(allocator, device))
-            {
-                continue;
-            }
+            bool is_warmup = r < config.warmup;
+            int repetition = is_warmup ? r : r - config.warmup;
 
-            for (AccessPattern pattern : config.patterns)
-            {
-                for (TouchMode touch_mode : config.touch_modes)
-                {
-                    if (!is_valid_touch_pattern(pattern, touch_mode))
-                    {
-                        continue;
-                    }
+            BenchmarkRow row = run_one(exp, repetition, is_warmup);
 
-                    for (ManagedPolicy managed_policy : config.managed_policies)
-                    {
-                        if (!is_valid_managed_policy(
-                                allocator,
-                                device,
-                                managed_policy))
-                        {
-                            continue;
-                        }
-
-                        for (size_t size : config.sizes)
-                        {
-                            int total_runs = config.warmup + config.reps;
-
-                            for (int r = 0; r < total_runs; ++r)
-                            {
-                                bool is_warmup = r < config.warmup;
-                                int repetition = is_warmup
-                                                     ? r
-                                                     : r - config.warmup;
-
-                                BenchmarkRow row = run_one(
-                                    allocator,
-                                    device,
-                                    pattern,
-                                    touch_mode,
-                                    managed_policy,
-                                    size,
-                                    repetition,
-                                    is_warmup);
-
-                                write_csv_row(csv, row);
-
-                                std::cout << row.allocator << " "
-                                          << row.access_device << " "
-                                          << row.access_pattern << " "
-                                          << row.touch_mode << " "
-                                          << row.managed_policy << " "
-                                          << row.size_label << " "
-                                          << "rep=" << repetition << " "
-                                          << "warmup="
-                                          << (is_warmup ? "true" : "false") << " "
-                                          << "prefetch_us=" << row.prefetch_time_us << " "
-                                          << "access_us=" << row.access_time_us << " "
-                                          << "bandwidth_GB_s=" << row.bandwidth_gb_s << " "
-                                          << "status=" << row.status << "\n";
-                            }
-                        }
-                    }
-                }
-            }
+            write_csv_row(csv, row);
+            print_progress(row, repetition, is_warmup);
         }
     }
 

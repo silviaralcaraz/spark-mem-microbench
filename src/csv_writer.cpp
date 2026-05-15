@@ -13,6 +13,7 @@ void write_csv_header(std::ofstream &out)
         << "size_label,"
         << "repetition,"
         << "warmup,"
+        << "random_seed,"
         << "alloc_time_us,"
         << "prefetch_time_us,"
         << "free_time_us,"
@@ -38,6 +39,7 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << row.size_label << ","
         << row.repetition << ","
         << (row.warmup ? "true" : "false") << ","
+        << row.random_seed << ","
         << std::fixed << std::setprecision(3)
         << row.alloc_time_us << ","
         << row.prefetch_time_us << ","
