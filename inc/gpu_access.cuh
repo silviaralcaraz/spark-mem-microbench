@@ -18,23 +18,23 @@
 #include "bench_types.hpp"
 #include "cuda_check.hpp"
 
-struct GpuLaunchConfig
+struct GPULaunchConfig
 {
     int grid_size = 1;
     int block_size = 256;
 };
 
-GpuLaunchConfig make_gpu_launch_config();
+GPULaunchConfig make_gpu_launch_config();
 
 void gpu_initialize(bench::data_t* data,
                     size_t n,
-                    const GpuLaunchConfig& config);
+                    const GPULaunchConfig& config);
 
 bench::data_t gpu_run_access(
     bench::data_t* data,
     size_t n,
     AccessPattern pattern,
     const std::vector<bench::index_t>* indices_host,
-    const GpuLaunchConfig& config,
+    const GPULaunchConfig& config,
     double* access_time_us
 );

@@ -6,17 +6,13 @@
 #include "timing.hpp"
 
 #include <cuda_runtime.h>
-
 #include <cstdlib>
 #include <new>
 #include <stdexcept>
 
 namespace
 {
-
-static double compute_transfer_bandwidth_gb_s(size_t bytes,
-                                              double access_time_us,
-                                              AccessPattern pattern)
+static double compute_transfer_bandwidth_gb_s(size_t bytes, double access_time_us, AccessPattern pattern)
 {
     if (access_time_us <= 0.0)
     {
@@ -108,7 +104,7 @@ TransferResult run_explicit_transfer_benchmark(AccessPattern pattern,
         // ------------------------------------------------------------
         cpu_sequential_write(host_src, n);
 
-        GpuLaunchConfig gpu_config = make_gpu_launch_config();
+        GPULaunchConfig gpu_config = make_gpu_launch_config();
 
         if (pattern == AccessPattern::TransferD2H)
         {
@@ -138,7 +134,7 @@ TransferResult run_explicit_transfer_benchmark(AccessPattern pattern,
 
             result.access_time_us = result.d2h_time_us;
 
-            // Checksum outside measured transfer time.
+            // Checksum outside measured transfer time
             result.checksum = cpu_sequential_read(host_dst, n);
         }
         else if (pattern == AccessPattern::TransferRoundTrip)
@@ -157,7 +153,7 @@ TransferResult run_explicit_transfer_benchmark(AccessPattern pattern,
 
             result.access_time_us = result.h2d_time_us + result.d2h_time_us;
 
-            // Checksum outside measured transfer time.
+            // Checksum outside measured transfer time
             result.checksum = cpu_sequential_read(host_dst, n);
         }
 

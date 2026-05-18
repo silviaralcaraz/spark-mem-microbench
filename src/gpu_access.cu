@@ -59,8 +59,8 @@ __global__ void gpu_random_read_kernel(const bench::data_t* data,
               static_cast<unsigned long long>(local));
 }
 
-GpuLaunchConfig make_gpu_launch_config() {
-    GpuLaunchConfig config;
+GPULaunchConfig make_gpu_launch_config() {
+    GPULaunchConfig config;
 
     config.block_size = bench::DEFAULT_GPU_BLOCK_SIZE;
 
@@ -75,7 +75,7 @@ GpuLaunchConfig make_gpu_launch_config() {
     return config;
 }
 
-void gpu_initialize(bench::data_t* data, size_t n, const GpuLaunchConfig& config) {
+void gpu_initialize(bench::data_t* data, size_t n, const GPULaunchConfig& config) {
     gpu_init_kernel<<<config.grid_size, config.block_size>>>(data, n);
 
     CUDA_CHECK(cudaGetLastError());
@@ -86,7 +86,7 @@ bench::data_t gpu_run_access(bench::data_t* data,
                         size_t n,
                         AccessPattern pattern,
                         const std::vector<bench::index_t>* indices_host,
-                        const GpuLaunchConfig& config,
+                        const GPULaunchConfig& config,
                         double* access_time_us) {
     if (access_time_us == nullptr) {
         throw std::runtime_error("gpu_run_access received null access_time_us pointer");

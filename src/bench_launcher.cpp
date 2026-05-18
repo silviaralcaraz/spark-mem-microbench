@@ -2,7 +2,6 @@
 
 namespace
 {
-
     struct NormalizedSize
     {
         size_t n_elements = 0;
@@ -109,21 +108,17 @@ namespace
         return f1 - f0;
     }
 
-    static GpuLaunchConfig make_optional_gpu_config(AccessDevice device)
+    static GPULaunchConfig make_optional_gpu_config(AccessDevice device)
     {
         if (device == AccessDevice::GPU)
         {
             return make_gpu_launch_config();
         }
 
-        return GpuLaunchConfig{};
+        return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data,
-                            size_t n,
-                            AccessDevice device,
-                            TouchMode touch_mode,
-                            const GpuLaunchConfig &gpu_config)
+    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config)
     {
         if (touch_mode != TouchMode::Warm)
         {
@@ -140,9 +135,7 @@ namespace
         }
     }
 
-    static double prefetch_managed_memory(bench::data_t *data,
-                                          size_t bytes,
-                                          ManagedPolicy managed_policy)
+    static double prefetch_managed_memory(bench::data_t *data, size_t bytes, ManagedPolicy managed_policy)
     {
         if (managed_policy != ManagedPolicy::PrefetchToCPU &&
             managed_policy != ManagedPolicy::PrefetchToGPU)
@@ -246,7 +239,7 @@ namespace
                                                  size_t n,
                                                  AccessPattern pattern,
                                                  TouchMode touch_mode,
-                                                 const GpuLaunchConfig &gpu_config)
+                                                 const GPULaunchConfig &gpu_config)
     {
         if (touch_mode != TouchMode::Cold)
         {
@@ -265,7 +258,7 @@ namespace
                                               AccessPattern pattern,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
-                                              const GpuLaunchConfig &gpu_config,
+                                              const GPULaunchConfig &gpu_config,
                                               double *access_time_us)
     {
         prepare_gpu_read_input_if_needed(
@@ -300,7 +293,7 @@ namespace
                                           AccessPattern pattern,
                                           TouchMode touch_mode,
                                           uint64_t random_seed,
-                                          const GpuLaunchConfig &gpu_config,
+                                          const GPULaunchConfig &gpu_config,
                                           double *access_time_us)
     {
         if (device == AccessDevice::CPU)
@@ -441,9 +434,7 @@ namespace
 
 } // namespace
 
-BenchmarkRow run_one(const ExperimentCase &exp,
-                     int repetition,
-                     bool warmup)
+BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 {
     if (is_transfer_pattern(exp.pattern))
     {
@@ -475,14 +466,9 @@ BenchmarkRow run_one(const ExperimentCase &exp,
 
         auto *data = static_cast<bench::data_t *>(raw_ptr);
 
-        GpuLaunchConfig gpu_config = make_optional_gpu_config(exp.device);
+        GPULaunchConfig gpu_config = make_optional_gpu_config(exp.device);
 
-        warm_memory(
-            data,
-            size.n_elements,
-            exp.device,
-            exp.touch_mode,
-            gpu_config);
+        warm_memory(data, size.n_elements, exp.device, exp.touch_mode, gpu_config);
 
         if (exp.allocator == MemAllocator::CudaMallocManaged)
         {
