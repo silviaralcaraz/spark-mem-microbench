@@ -89,7 +89,10 @@ std::vector<AccessPattern> default_patterns()
     return {
         AccessPattern::SequentialWrite,
         AccessPattern::SequentialRead,
-        AccessPattern::RandomRead};
+        AccessPattern::RandomRead,
+        AccessPattern::TransferH2D,
+        AccessPattern::TransferD2H,
+        AccessPattern::TransferRoundTrip};
 }
 
 std::vector<TouchMode> default_touch_modes()
@@ -203,9 +206,31 @@ AccessPattern parse_access_pattern(const std::string &value)
         return AccessPattern::RandomRead;
     }
 
+    if (v == "transfer_h2d" ||
+        v == "h2d" ||
+        v == "host_to_device")
+    {
+        return AccessPattern::TransferH2D;
+    }
+
+    if (v == "transfer_d2h" ||
+        v == "d2h" ||
+        v == "device_to_host")
+    {
+        return AccessPattern::TransferD2H;
+    }
+
+    if (v == "transfer_roundtrip" ||
+        v == "roundtrip" ||
+        v == "h2d_d2h")
+    {
+        return AccessPattern::TransferRoundTrip;
+    }
+
     throw std::runtime_error(
         "Invalid access pattern: " + value +
-        ". Valid values: sequential_write, sequential_read, random_read");
+        ". Valid values: sequential_write, sequential_read, random_read, "
+        "transfer_h2d, transfer_d2h, transfer_roundtrip");
 }
 
 TouchMode parse_touch_mode(const std::string &value)
@@ -509,12 +534,16 @@ void print_help(const char *program_name)
         << "        sequential_write\n"
         << "        sequential_read\n"
         << "        random_read\n"
+        << "        transfer_h2d\n"
+        << "        transfer_d2h\n"
+        << "        transfer_roundtrip\n"
         << "      Aliases:\n"
-        << "        write, read, random\n"
+        << "        write, read, random, h2d, d2h, roundtrip\n"
         << "      Examples:\n"
         << "        --pattern all\n"
         << "        --pattern sequential_write\n"
         << "        --pattern sequential_read,random_read\n"
+        << "        --pattern transfer_h2d,transfer_d2h,transfer_roundtrip\n"
         << "\n"
         << "  --touch <all|list>\n"
         << "      Valid values:\n"
@@ -536,11 +565,6 @@ void print_help(const char *program_name)
         << "        --managed-policy no_prefetch\n"
         << "        --managed-policy no_prefetch,prefetch_to_gpu\n"
         << "\n"
-        << "      Notes:\n"
-        << "        Invalid policies are skipped automatically depending on allocator/device.\n"
-        << "        For example, cudaMalloc uses only not_applicable.\n"
-        << "        cudaMallocManaged+GPU can use no_prefetch or prefetch_to_gpu.\n"
-        << "\n"
         << "  --size <all|list>\n"
         << "      Valid examples:\n"
         << "        4KiB, 64KiB, 1MiB, 16MiB, 256MiB, 1GiB\n"
@@ -556,6 +580,8 @@ void print_help(const char *program_name)
         << "  - cudaMalloc + CPU access\n"
         << "  - non-managed allocators + managed prefetch policies\n"
         << "  - cold sequential_read and cold random_read\n"
+        << "  - transfer patterns are generated only as explicit-copy baselines:\n"
+        << "      cudaMalloc + GPU + warm + not_applicable\n"
         << "\n"
         << "Examples:\n"
         << "  Full default campaign:\n"
@@ -580,6 +606,17 @@ void print_help(const char *program_name)
         << "      --size 256MiB,1GiB \\\n"
         << "      --repetitions 10 \\\n"
         << "      --output results/managed_gpu_write.csv\n"
+        << "\n"
+        << "  Explicit transfer baseline:\n"
+        << "    " << program_name << " \\\n"
+        << "      --allocator cudaMalloc \\\n"
+        << "      --device gpu \\\n"
+        << "      --pattern transfer_h2d,transfer_d2h,transfer_roundtrip \\\n"
+        << "      --touch warm \\\n"
+        << "      --managed-policy not_applicable \\\n"
+        << "      --size 256MiB,1GiB \\\n"
+        << "      --repetitions 30 \\\n"
+        << "      --output results/transfer_baseline.csv\n"
         << "\n"
         << "  Preview a campaign without executing it:\n"
         << "    " << program_name << " \\\n"
@@ -748,6 +785,19 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
                         if (!is_valid_managed_policy(allocator, device, managed_policy))
                         {
                             continue;
+                        }
+
+                        bool transfer = is_transfer_pattern(pattern);
+
+                        if (transfer)
+                        {
+                            if (allocator != MemAllocator::CudaMalloc ||
+                                device != AccessDevice::GPU ||
+                                touch_mode != TouchMode::Warm ||
+                                managed_policy != ManagedPolicy::NotApplicable)
+                            {
+                                continue;
+                            }
                         }
 
                         for (size_t size : config.sizes)

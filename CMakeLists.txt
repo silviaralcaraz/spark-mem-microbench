@@ -19,6 +19,7 @@ add_library(cuda_memory_bench_core
     src/mem_backends.cpp
     src/mem_info.cpp
     src/utils.cpp
+    src/transfer_bench.cpp
 )
 
 target_include_directories(cuda_memory_bench_core PUBLIC

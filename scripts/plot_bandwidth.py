@@ -7,22 +7,26 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 
-SIZE_ORDER = {
-    "4KiB": 4 * 1024,
-    "64KiB": 64 * 1024,
-    "1MiB": 1 * 1024**2,
-    "16MiB": 16 * 1024**2,
-    "256MiB": 256 * 1024**2,
-    "1GiB": 1 * 1024**3,
-}
-
-
 def sanitize_filename(value: str) -> str:
     return (
         value.replace(" ", "_")
         .replace("/", "-")
         .replace(":", "-")
         .replace("+", "plus")
+    )
+
+
+def parse_bool_series(series: pd.Series) -> pd.Series:
+    if series.dtype == bool:
+        return series
+
+    return (
+        series.astype(str)
+        .str.strip()
+        .str.lower()
+        .map({"true": True, "false": False, "1": True, "0": False})
+        .fillna(False)
+        .astype(bool)
     )
 
 
@@ -79,12 +83,20 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(input_path)
+
+    if "warmup" not in df.columns:
+        raise RuntimeError("Input CSV is missing required column: warmup")
+
+    df["warmup"] = parse_bool_series(df["warmup"])
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
 
     if df.empty:
         raise RuntimeError("No valid non-warmup rows found.")
 
-    df["size_order"] = df["size_label"].map(SIZE_ORDER)
+    if "size_bytes" not in df.columns:
+        raise RuntimeError("Input CSV is missing required column: size_bytes")
+
+    df["size_order"] = df["size_bytes"]
 
     if args.patterns is not None:
         df = df[df["access_pattern"].isin(args.patterns)]
@@ -108,6 +120,9 @@ def main() -> None:
         "size_order",
     ]
 
+    if "random_seed" in df.columns:
+        group_cols.append("random_seed")
+
     summary = (
         df.groupby(group_cols)
         .agg(
@@ -120,7 +135,7 @@ def main() -> None:
     )
 
     for pattern, pattern_df in summary.groupby("access_pattern"):
-        fig, ax = plt.subplots(figsize=(11, 6))
+        fig, ax = plt.subplots(figsize=(12, 6))
 
         combo_cols = [
             "allocator",
@@ -129,7 +144,7 @@ def main() -> None:
             "managed_policy",
         ]
 
-        for combo, combo_df in pattern_df.groupby(combo_cols):
+        for _, combo_df in pattern_df.groupby(combo_cols):
             combo_df = combo_df.sort_values("size_order")
 
             first_row = combo_df.iloc[0]

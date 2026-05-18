@@ -116,7 +116,7 @@ def main() -> None:
     if df.empty:
         raise RuntimeError(f"No rows found for access pattern: {args.pattern}")
 
-    df["size_order"] = df["size_label"].map(SIZE_ORDER)
+    df["size_order"] = df["size_bytes"]
 
     if args.large_only:
         df = df[df["size_order"] >= 16 * 1024**2]

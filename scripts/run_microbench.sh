@@ -213,13 +213,14 @@ python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
     | tee "${RUN_DIR}/plot_times_stdout.log"
 
 # Optional focused plots, only if the scripts exist.
-if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
+for PLOT_SIZE in 256MiB 1GiB 2GiB 4GiB 8GiB; do
     python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
         --input "${CSV_FILE}" \
         --output-dir "${RUN_DIR}/plots/managed_prefetch" \
         --pattern sequential_write \
-        --size 1GiB \
-        | tee "${RUN_DIR}/plot_managed_prefetch_1GiB_stdout.log" || true
+        --size "${PLOT_SIZE}" \
+        | tee "${RUN_DIR}/plot_managed_prefetch_${PLOT_SIZE}_stdout.log" || true
+done
 
     python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
         --input "${CSV_FILE}" \

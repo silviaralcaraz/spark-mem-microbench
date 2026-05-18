@@ -32,3 +32,5 @@ bool is_valid_managed_policy(MemAllocator allocator,
                              ManagedPolicy policy);
 
 bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode);
+
+bool is_transfer_pattern(AccessPattern pattern);

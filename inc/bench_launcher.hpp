@@ -20,6 +20,7 @@
 #include "timing.hpp"
 #include "utils.hpp"
 #include "constants.hpp"
+#include "transfer_bench.hpp"
 
 #include <algorithm>
 #include <fstream>

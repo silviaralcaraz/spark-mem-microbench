@@ -33,7 +33,10 @@ enum class AccessPattern
 {
     SequentialWrite,
     SequentialRead,
-    RandomRead
+    RandomRead,
+    TransferH2D,
+    TransferD2H,
+    TransferRoundTrip
 };
 
 enum class TouchMode
@@ -67,6 +70,24 @@ struct CudaMemoryInfo
     size_t total_bytes = 0;
 };
 
+///////////////////////////////////////////////////////////////////////////////
+/*
+ transfer_h2d:   
+  h2d_time_us = measured H2D copy time
+  d2h_time_us = 0
+  access_time_us = h2d_time_us
+
+transfer_d2h:
+  h2d_time_us = 0
+  d2h_time_us = measured D2H copy time
+  access_time_us = d2h_time_us
+
+transfer_roundtrip:
+  h2d_time_us = measured H2D copy time
+  d2h_time_us = measured D2H copy time
+  access_time_us = h2d_time_us + d2h_time_us
+*/
+////////////////////////////////////////////////////////////////////////////////
 struct BenchmarkRow
 {
     std::string allocator;
@@ -84,6 +105,8 @@ struct BenchmarkRow
 
     double alloc_time_us = 0.0;
     double prefetch_time_us = 0.0;
+    double h2d_time_us = 0.0;
+    double d2h_time_us = 0.0;
     double free_time_us = 0.0;
     double access_time_us = 0.0;
     double bandwidth_gb_s = 0.0;

@@ -155,3 +155,10 @@ bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode)
 
     return true;
 }
+
+bool is_transfer_pattern(AccessPattern pattern)
+{
+    return pattern == AccessPattern::TransferH2D ||
+           pattern == AccessPattern::TransferD2H ||
+           pattern == AccessPattern::TransferRoundTrip;
+}

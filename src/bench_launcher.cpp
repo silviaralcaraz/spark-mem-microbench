@@ -354,6 +354,8 @@ namespace
                   << "seed=" << row.random_seed << " "
                   << "rep=" << repetition << " "
                   << "warmup=" << (is_warmup ? "true" : "false") << " "
+                  << "h2d_us=" << row.h2d_time_us << " "
+                  << "d2h_us=" << row.d2h_time_us << " "
                   << "prefetch_us=" << row.prefetch_time_us << " "
                   << "access_us=" << row.access_time_us << " "
                   << "bandwidth_GB_s=" << row.bandwidth_gb_s << " "
@@ -396,12 +398,58 @@ namespace
         }
     }
 
+    static BenchmarkRow run_transfer_one(const ExperimentCase &exp,
+                                         int repetition,
+                                         bool warmup)
+    {
+        BenchmarkRow row = make_initial_row(exp, repetition, warmup);
+
+        fill_memory_info(row);
+
+        NormalizedSize size = normalize_size(exp.size_bytes);
+
+        if (!size.valid)
+        {
+            row.status = "size_too_small";
+            return row;
+        }
+
+        row.size_bytes = size.n_bytes;
+        row.size_label = size_label(size.n_bytes);
+
+        try
+        {
+            TransferResult result = run_explicit_transfer_benchmark(
+                exp.pattern,
+                size.n_bytes);
+
+            row.alloc_time_us = result.alloc_time_us;
+            row.h2d_time_us = result.h2d_time_us;
+            row.d2h_time_us = result.d2h_time_us;
+            row.access_time_us = result.access_time_us;
+            row.free_time_us = result.free_time_us;
+            row.bandwidth_gb_s = result.bandwidth_gb_s;
+            row.checksum = result.checksum;
+        }
+        catch (const std::exception &e)
+        {
+            row.status = e.what();
+        }
+
+        return row;
+    }
+
 } // namespace
 
 BenchmarkRow run_one(const ExperimentCase &exp,
                      int repetition,
                      bool warmup)
 {
+    if (is_transfer_pattern(exp.pattern))
+    {
+        return run_transfer_one(exp, repetition, warmup);
+    }
+
     BenchmarkRow row = make_initial_row(exp, repetition, warmup);
 
     fill_memory_info(row);
