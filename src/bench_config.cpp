@@ -1,89 +1,595 @@
 #include "bench_config.hpp"
 
+static std::string to_lower(std::string value)
+{
+    std::transform(
+        value.begin(),
+        value.end(),
+        value.begin(),
+        [](unsigned char c)
+        {
+            return static_cast<char>(std::tolower(c));
+        });
+
+    return value;
+}
+
+static std::string trim(const std::string &value)
+{
+    size_t begin = 0;
+
+    while (begin < value.size() &&
+           std::isspace(static_cast<unsigned char>(value[begin])))
+    {
+        ++begin;
+    }
+
+    size_t end = value.size();
+
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(value[end - 1])))
+    {
+        --end;
+    }
+
+    return value.substr(begin, end - begin);
+}
+
+static bool is_all_token(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+    return v == "all" || v == "*";
+}
+
+static bool ends_with(const std::string &value, const std::string &suffix)
+{
+    if (suffix.size() > value.size())
+    {
+        return false;
+    }
+
+    return std::equal(
+        suffix.rbegin(),
+        suffix.rend(),
+        value.rbegin());
+}
+
+// ===== Parsers ========
+
+// Single value parsers
+
+std::vector<size_t> default_sizes()
+{
+    return {
+        4ull * bench::KiB,
+        64ull * bench::KiB,
+        1ull * bench::MiB,
+        16ull * bench::MiB,
+        256ull * bench::MiB,
+        1ull * bench::GiB};
+}
+
+std::vector<MemAllocator> default_allocators()
+{
+    return {
+        MemAllocator::Malloc,
+        MemAllocator::CudaMalloc,
+        MemAllocator::CudaMallocManaged};
+}
+
+std::vector<AccessDevice> default_devices()
+{
+    return {
+        AccessDevice::CPU,
+        AccessDevice::GPU};
+}
+
+std::vector<AccessPattern> default_patterns()
+{
+    return {
+        AccessPattern::SequentialWrite,
+        AccessPattern::SequentialRead,
+        AccessPattern::RandomRead};
+}
+
+std::vector<TouchMode> default_touch_modes()
+{
+    return {
+        TouchMode::Cold,
+        TouchMode::Warm};
+}
+
+std::vector<ManagedPolicy> default_managed_policies()
+{
+    return {
+        ManagedPolicy::NotApplicable,
+        ManagedPolicy::NoPrefetch,
+        ManagedPolicy::PrefetchToCPU,
+        ManagedPolicy::PrefetchToGPU};
+}
+
+std::vector<std::string> split_csv_list(const std::string &value)
+{
+    std::vector<std::string> result;
+    std::stringstream ss(value);
+    std::string item;
+
+    while (std::getline(ss, item, ','))
+    {
+        item = trim(item);
+
+        if (!item.empty())
+        {
+            result.push_back(item);
+        }
+    }
+
+    if (result.empty())
+    {
+        throw std::runtime_error("Empty comma-separated list: " + value);
+    }
+
+    return result;
+}
+
+MemAllocator parse_allocator(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "malloc")
+    {
+        return MemAllocator::Malloc;
+    }
+
+    if (v == "cudamalloc" || v == "cuda_malloc")
+    {
+        return MemAllocator::CudaMalloc;
+    }
+
+    if (v == "cudamallocmanaged" ||
+        v == "cuda_malloc_managed" ||
+        v == "managed" ||
+        v == "cudamanaged")
+    {
+        return MemAllocator::CudaMallocManaged;
+    }
+
+    throw std::runtime_error(
+        "Invalid allocator: " + value +
+        ". Valid values: malloc, cudaMalloc, cudaMallocManaged");
+}
+
+AccessDevice parse_access_device(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "cpu")
+    {
+        return AccessDevice::CPU;
+    }
+
+    if (v == "gpu")
+    {
+        return AccessDevice::GPU;
+    }
+
+    throw std::runtime_error(
+        "Invalid access device: " + value +
+        ". Valid values: cpu, gpu");
+}
+
+AccessPattern parse_access_pattern(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "sequential_write" ||
+        v == "seq_write" ||
+        v == "write")
+    {
+        return AccessPattern::SequentialWrite;
+    }
+
+    if (v == "sequential_read" ||
+        v == "seq_read" ||
+        v == "read")
+    {
+        return AccessPattern::SequentialRead;
+    }
+
+    if (v == "random_read" ||
+        v == "rand_read" ||
+        v == "random")
+    {
+        return AccessPattern::RandomRead;
+    }
+
+    throw std::runtime_error(
+        "Invalid access pattern: " + value +
+        ". Valid values: sequential_write, sequential_read, random_read");
+}
+
+TouchMode parse_touch_mode(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "cold")
+    {
+        return TouchMode::Cold;
+    }
+
+    if (v == "warm")
+    {
+        return TouchMode::Warm;
+    }
+
+    throw std::runtime_error(
+        "Invalid touch mode: " + value +
+        ". Valid values: cold, warm");
+}
+
+ManagedPolicy parse_managed_policy(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "not_applicable" ||
+        v == "notapplicable" ||
+        v == "na" ||
+        v == "none")
+    {
+        return ManagedPolicy::NotApplicable;
+    }
+
+    if (v == "no_prefetch" ||
+        v == "noprefetch")
+    {
+        return ManagedPolicy::NoPrefetch;
+    }
+
+    if (v == "prefetch_to_cpu" ||
+        v == "prefetchcpu" ||
+        v == "prefetch_cpu")
+    {
+        return ManagedPolicy::PrefetchToCPU;
+    }
+
+    if (v == "prefetch_to_gpu" ||
+        v == "prefetchgpu" ||
+        v == "prefetch_gpu")
+    {
+        return ManagedPolicy::PrefetchToGPU;
+    }
+
+    throw std::runtime_error(
+        "Invalid managed policy: " + value +
+        ". Valid values: not_applicable, no_prefetch, prefetch_to_cpu, prefetch_to_gpu");
+}
+
+size_t parse_size_bytes(const std::string &value)
+{
+    std::string original = trim(value);
+    std::string v = to_lower(original);
+
+    size_t multiplier = 1;
+
+    if (ends_with(v, "kib"))
+    {
+        multiplier = bench::KiB;
+        v = v.substr(0, v.size() - 3);
+    }
+    else if (ends_with(v, "kb"))
+    {
+        multiplier = bench::KiB;
+        v = v.substr(0, v.size() - 2);
+    }
+    else if (ends_with(v, "k"))
+    {
+        multiplier = bench::KiB;
+        v = v.substr(0, v.size() - 1);
+    }
+    else if (ends_with(v, "mib"))
+    {
+        multiplier = bench::MiB;
+        v = v.substr(0, v.size() - 3);
+    }
+    else if (ends_with(v, "mb"))
+    {
+        multiplier = bench::MiB;
+        v = v.substr(0, v.size() - 2);
+    }
+    else if (ends_with(v, "m"))
+    {
+        multiplier = bench::MiB;
+        v = v.substr(0, v.size() - 1);
+    }
+    else if (ends_with(v, "gib"))
+    {
+        multiplier = bench::GiB;
+        v = v.substr(0, v.size() - 3);
+    }
+    else if (ends_with(v, "gb"))
+    {
+        multiplier = bench::GiB;
+        v = v.substr(0, v.size() - 2);
+    }
+    else if (ends_with(v, "g"))
+    {
+        multiplier = bench::GiB;
+        v = v.substr(0, v.size() - 1);
+    }
+
+    v = trim(v);
+
+    if (v.empty())
+    {
+        throw std::runtime_error("Invalid size: " + original);
+    }
+
+    size_t parsed = 0;
+
+    try
+    {
+        parsed = static_cast<size_t>(std::stoull(v));
+    }
+    catch (const std::exception &)
+    {
+        throw std::runtime_error("Invalid size: " + original);
+    }
+
+    if (parsed == 0)
+    {
+        throw std::runtime_error("Size must be > 0: " + original);
+    }
+
+    return parsed * multiplier;
+}
+
+// List parsers
+
+std::vector<MemAllocator> parse_allocator_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_allocators();
+    }
+
+    std::vector<MemAllocator> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_allocator(item));
+    }
+
+    return result;
+}
+
+std::vector<AccessDevice> parse_device_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_devices();
+    }
+
+    std::vector<AccessDevice> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_access_device(item));
+    }
+
+    return result;
+}
+
+std::vector<AccessPattern> parse_pattern_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_patterns();
+    }
+
+    std::vector<AccessPattern> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_access_pattern(item));
+    }
+
+    return result;
+}
+
+std::vector<TouchMode> parse_touch_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_touch_modes();
+    }
+
+    std::vector<TouchMode> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_touch_mode(item));
+    }
+
+    return result;
+}
+
+std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_managed_policies();
+    }
+
+    std::vector<ManagedPolicy> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_managed_policy(item));
+    }
+
+    return result;
+}
+
+std::vector<size_t> parse_size_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_sizes();
+    }
+
+    std::vector<size_t> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_size_bytes(item));
+    }
+
+    return result;
+}
+
+// ==========================
+
 void print_help(const char *program_name)
 {
     std::cout
-        << "||===============================================================||\n"
-        << "|| CUDA memory microbenchmark for NVIDIA DGX Spark / UMA systems ||\n"
-        << "||===============================================================||\n"
+        << "CUDA memory microbenchmark for NVIDIA DGX Spark / UMA systems\n"
         << "\n"
         << "Usage:\n"
         << "  " << program_name << " [options]\n"
         << "\n"
-        << "Options:\n"
+        << "Basic options:\n"
         << "  -h, --help\n"
         << "      Show this help message and exit.\n"
+        << "\n"
+        << "  --dry-run\n"
+        << "      Print the expanded experiment plan and exit without running kernels.\n"
+        << "      Useful to check how many cases will be generated by the selected filters.\n"
         << "\n"
         << "  --output <path>\n"
         << "      Output CSV file.\n"
         << "      Default: results.csv\n"
         << "\n"
         << "  --warmup <N>\n"
-        << "      Number of warmup repetitions per configuration.\n"
-        << "      Warmup rows are written to the CSV with warmup=true,\n"
-        << "      but analysis scripts ignore them by default.\n"
+        << "      Number of warmup repetitions per generated experiment case.\n"
         << "      Default: 5\n"
         << "\n"
-        << "  --reps <N>\n"
-        << "      Number of measured repetitions per configuration.\n"
+        << "  --repetitions <N>, --reps <N>\n"
+        << "      Number of measured repetitions per generated experiment case.\n"
         << "      Default: 30\n"
         << "\n"
         << "  --random-seed <N>\n"
         << "      Seed used to generate deterministic random-access permutations.\n"
         << "      Default: " << bench::DEFAULT_RANDOM_SEED << "\n"
         << "\n"
-        << "-------------------------------------------\n"
-        << "Benchmark dimensions currently compiled in:\n"
+        << "Experiment dimensions:\n"
+        << "  Each option accepts one value, a comma-separated list, or 'all'.\n"
+        << "  Do not use spaces inside comma-separated lists.\n"
         << "\n"
-        << "  Allocators:\n"
-        << "      malloc\n"
-        << "      cudaMalloc\n"
-        << "      cudaMallocManaged\n"
+        << "  --allocator <all|list>\n"
+        << "      Valid values:\n"
+        << "        malloc\n"
+        << "        cudaMalloc\n"
+        << "        cudaMallocManaged\n"
+        << "      Examples:\n"
+        << "        --allocator all\n"
+        << "        --allocator cudaMalloc\n"
+        << "        --allocator malloc,cudaMallocManaged\n"
         << "\n"
-        << "  Access devices:\n"
-        << "      CPU\n"
-        << "      GPU\n"
+        << "  --device <all|list>\n"
+        << "      Valid values:\n"
+        << "        cpu\n"
+        << "        gpu\n"
+        << "      Examples:\n"
+        << "        --device all\n"
+        << "        --device cpu\n"
+        << "        --device cpu,gpu\n"
         << "\n"
-        << "  Access patterns:\n"
-        << "      sequential_write\n"
-        << "      sequential_read\n"
-        << "      random_read\n"
+        << "  --pattern <all|list>\n"
+        << "      Valid values:\n"
+        << "        sequential_write\n"
+        << "        sequential_read\n"
+        << "        random_read\n"
+        << "      Aliases:\n"
+        << "        write, read, random\n"
+        << "      Examples:\n"
+        << "        --pattern all\n"
+        << "        --pattern sequential_write\n"
+        << "        --pattern sequential_read,random_read\n"
         << "\n"
-        << "  Touch modes:\n"
-        << "      cold\n"
-        << "      warm\n"
+        << "  --touch <all|list>\n"
+        << "      Valid values:\n"
+        << "        cold\n"
+        << "        warm\n"
+        << "      Examples:\n"
+        << "        --touch all\n"
+        << "        --touch warm\n"
+        << "        --touch cold,warm\n"
         << "\n"
-        << "  Managed-memory policies:\n"
-        << "      not_applicable\n"
-        << "      no_prefetch\n"
-        << "      prefetch_to_cpu\n"
-        << "      prefetch_to_gpu\n"
+        << "  --managed-policy <all|list>\n"
+        << "      Valid values:\n"
+        << "        not_applicable\n"
+        << "        no_prefetch\n"
+        << "        prefetch_to_cpu\n"
+        << "        prefetch_to_gpu\n"
+        << "      Examples:\n"
+        << "        --managed-policy all\n"
+        << "        --managed-policy no_prefetch\n"
+        << "        --managed-policy no_prefetch,prefetch_to_gpu\n"
         << "\n"
-        << "  Buffer sizes:\n"
-        << "      4KiB, 64KiB, 1MiB, 16MiB, 256MiB, 1GiB\n"
+        << "      Notes:\n"
+        << "        Invalid policies are skipped automatically depending on allocator/device.\n"
+        << "        For example, cudaMalloc uses only not_applicable.\n"
+        << "        cudaMallocManaged+GPU can use no_prefetch or prefetch_to_gpu.\n"
+        << "\n"
+        << "  --size <all|list>\n"
+        << "      Valid examples:\n"
+        << "        4KiB, 64KiB, 1MiB, 16MiB, 256MiB, 1GiB\n"
+        << "      Accepted suffixes:\n"
+        << "        K, KiB, M, MiB, G, GiB\n"
+        << "      Examples:\n"
+        << "        --size all\n"
+        << "        --size 1GiB\n"
+        << "        --size 256MiB,1GiB\n"
         << "\n"
         << "Invalid combinations are skipped automatically:\n"
         << "  - malloc + GPU access\n"
         << "  - cudaMalloc + CPU access\n"
-        << "  - non-managed allocators + prefetch policies\n"
+        << "  - non-managed allocators + managed prefetch policies\n"
         << "  - cold sequential_read and cold random_read\n"
         << "\n"
-        << "CSV output columns include:\n"
-        << "  allocator, access_device, access_pattern, touch_mode,\n"
-        << "  managed_policy, size_bytes, size_label, repetition, warmup,\n"
-        << "  alloc_time_us, prefetch_time_us, free_time_us,\n"
-        << "  access_time_us, bandwidth_gb_s, checksum, status,\n"
-        << "  spark_mem_available_kb, spark_swap_free_kb,\n"
-        << "  spark_estimated_allocatable_kb,\n"
-        << "  cuda_mem_free_bytes, cuda_mem_total_bytes\n"
-        << "\n"
-        << "-------------------------------------------\n"
         << "Examples:\n"
-        << "  " << program_name << " \\\n"
+        << "  Full default campaign:\n"
+        << "    " << program_name << " \\\n"
+        << "      --allocator all \\\n"
+        << "      --device all \\\n"
+        << "      --pattern all \\\n"
+        << "      --touch all \\\n"
+        << "      --managed-policy all \\\n"
+        << "      --size all \\\n"
         << "      --warmup 5 \\\n"
-        << "      --reps 30 \\\n"
+        << "      --repetitions 30 \\\n"
         << "      --output results/spark_cuda_memory_bench.csv\n"
-        << "====================================================\n"
+        << "\n"
+        << "  Focused managed-memory GPU write experiment:\n"
+        << "    " << program_name << " \\\n"
+        << "      --allocator cudaMallocManaged \\\n"
+        << "      --device gpu \\\n"
+        << "      --pattern sequential_write \\\n"
+        << "      --touch cold,warm \\\n"
+        << "      --managed-policy no_prefetch,prefetch_to_gpu \\\n"
+        << "      --size 256MiB,1GiB \\\n"
+        << "      --repetitions 10 \\\n"
+        << "      --output results/managed_gpu_write.csv\n"
+        << "\n"
+        << "  Preview a campaign without executing it:\n"
+        << "    " << program_name << " \\\n"
+        << "      --allocator cudaMallocManaged \\\n"
+        << "      --device gpu \\\n"
+        << "      --pattern sequential_write \\\n"
+        << "      --touch cold,warm \\\n"
+        << "      --managed-policy all \\\n"
+        << "      --size 1GiB \\\n"
+        << "      --dry-run\n"
         << "\n";
 }
 
@@ -106,9 +612,9 @@ void validate_config(const BenchmarkConfig &config)
 
     for (size_t size : config.sizes)
     {
-        if (size < sizeof(uint64_t))
+        if (size < sizeof(bench::data_t))
         {
-            throw std::runtime_error("all buffer sizes must be >= sizeof(uint64_t)");
+            throw std::runtime_error("all buffer sizes must be >= sizeof(bench::data_t)");
         }
     }
 
@@ -125,6 +631,15 @@ void validate_config(const BenchmarkConfig &config)
     if (config.patterns.empty())
     {
         throw std::runtime_error("at least one access pattern is required");
+    }
+    if (config.touch_modes.empty())
+    {
+        throw std::runtime_error("at least one touch mode is required");
+    }
+
+    if (config.managed_policies.empty())
+    {
+        throw std::runtime_error("at least one managed-memory policy is required");
     }
 }
 
@@ -150,6 +665,10 @@ BenchmarkConfig parse_args(int argc, char **argv)
             print_help(argv[0]);
             std::exit(0);
         }
+        else if (arg == "--dry-run")
+        {
+            config.dry_run = true;
+        }
         else if (arg == "--output")
         {
             config.output_csv = require_value(arg);
@@ -158,7 +677,7 @@ BenchmarkConfig parse_args(int argc, char **argv)
         {
             config.warmup = std::stoi(require_value(arg));
         }
-        else if (arg == "--reps")
+        else if (arg == "--repetitions" || arg == "--reps")
         {
             config.reps = std::stoi(require_value(arg));
         }
@@ -166,12 +685,38 @@ BenchmarkConfig parse_args(int argc, char **argv)
         {
             config.random_seed = std::stoull(require_value(arg));
         }
+        else if (arg == "--allocator")
+        {
+            config.allocators = parse_allocator_list(require_value(arg));
+        }
+        else if (arg == "--device")
+        {
+            config.devices = parse_device_list(require_value(arg));
+        }
+        else if (arg == "--pattern")
+        {
+            config.patterns = parse_pattern_list(require_value(arg));
+        }
+        else if (arg == "--touch")
+        {
+            config.touch_modes = parse_touch_list(require_value(arg));
+        }
+        else if (arg == "--managed-policy")
+        {
+            config.managed_policies = parse_managed_policy_list(require_value(arg));
+        }
+        else if (arg == "--size")
+        {
+            config.sizes = parse_size_list(require_value(arg));
+        }
         else
         {
             throw std::runtime_error(
                 "Unknown argument: " + arg + "\nUse --help to see valid options.");
         }
     }
+
+    validate_config(config);
 
     return config;
 }
@@ -207,20 +752,24 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
 
                         for (size_t size : config.sizes)
                         {
-                            cases.push_back({
-                                allocator,
-                                device,
-                                pattern,
-                                touch_mode,
-                                managed_policy,
-                                size,
-                                config.random_seed
-                            });
+                            cases.push_back({allocator,
+                                             device,
+                                             pattern,
+                                             touch_mode,
+                                             managed_policy,
+                                             size,
+                                             config.random_seed});
                         }
                     }
                 }
             }
         }
+    }
+
+    if (cases.empty())
+    {
+        throw std::runtime_error(
+            "No valid experiment cases generated. Check your filters.");
     }
 
     return cases;

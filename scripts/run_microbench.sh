@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # ============================================================
-# Default CUDA memory benchmark launcher
+# CUDA memory benchmark launcher
 # ============================================================
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,8 +17,35 @@ CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
 SUMMARY_FILE="${RUN_DIR}/summary_memory_bench.csv"
 MANAGED_GPU_FILE="${RUN_DIR}/managed_gpu_summary.csv"
 
+# ------------------------------------------------------------
+# Benchmark execution parameters
+# ------------------------------------------------------------
+
 WARMUP="${WARMUP:-5}"
 REPETITIONS="${REPETITIONS:-10}"
+RANDOM_SEED="${RANDOM_SEED:-12345}"
+DRY_RUN="${DRY_RUN:-0}"
+
+# ------------------------------------------------------------
+# Experiment dimensions
+#
+# Each option accepts:
+#   - all
+#   - one value
+#   - comma-separated values without spaces
+#
+# Examples:
+#   DEVICE=gpu
+#   DEVICE=cpu,gpu
+#   SIZE=256MiB,1GiB
+# ------------------------------------------------------------
+
+ALLOCATOR="${ALLOCATOR:-all}"
+DEVICE="${DEVICE:-all}"
+PATTERN="${PATTERN:-all}"
+TOUCH="${TOUCH:-all}"
+MANAGED_POLICY="${MANAGED_POLICY:-all}"
+SIZE="${SIZE:-all}"
 
 mkdir -p "${RUN_DIR}"
 
@@ -28,8 +55,19 @@ echo "============================================================"
 echo "Project root:     ${PROJECT_ROOT}"
 echo "Benchmark binary: ${BENCHMARK_BIN}"
 echo "Run directory:    ${RUN_DIR}"
+echo
 echo "Warmup:           ${WARMUP}"
 echo "Repetitions:      ${REPETITIONS}"
+echo "Random seed:      ${RANDOM_SEED}"
+echo "Dry run:          ${DRY_RUN}"
+echo
+echo "Allocator:        ${ALLOCATOR}"
+echo "Device:           ${DEVICE}"
+echo "Pattern:          ${PATTERN}"
+echo "Touch:            ${TOUCH}"
+echo "Managed policy:   ${MANAGED_POLICY}"
+echo "Size:             ${SIZE}"
+echo
 echo "Output CSV:       ${CSV_FILE}"
 echo "============================================================"
 
@@ -44,6 +82,28 @@ if [[ ! -x "${BENCHMARK_BIN}" ]]; then
 fi
 
 # ------------------------------------------------------------
+# Benchmark command
+# ------------------------------------------------------------
+
+BENCH_CMD=(
+    "${BENCHMARK_BIN}"
+    --allocator "${ALLOCATOR}"
+    --device "${DEVICE}"
+    --pattern "${PATTERN}"
+    --touch "${TOUCH}"
+    --managed-policy "${MANAGED_POLICY}"
+    --size "${SIZE}"
+    --warmup "${WARMUP}"
+    --repetitions "${REPETITIONS}"
+    --random-seed "${RANDOM_SEED}"
+    --output "${CSV_FILE}"
+)
+
+if [[ "${DRY_RUN}" == "1" ]]; then
+    BENCH_CMD+=(--dry-run)
+fi
+
+# ------------------------------------------------------------
 # Metadata
 # ------------------------------------------------------------
 
@@ -54,8 +114,26 @@ fi
     echo "user=$(whoami)"
     echo "project_root=${PROJECT_ROOT}"
     echo "benchmark_bin=${BENCHMARK_BIN}"
+    echo
     echo "warmup=${WARMUP}"
     echo "repetitions=${REPETITIONS}"
+    echo "random_seed=${RANDOM_SEED}"
+    echo "dry_run=${DRY_RUN}"
+    echo
+    echo "allocator=${ALLOCATOR}"
+    echo "device=${DEVICE}"
+    echo "pattern=${PATTERN}"
+    echo "touch=${TOUCH}"
+    echo "managed_policy=${MANAGED_POLICY}"
+    echo "size=${SIZE}"
+    echo
+    echo "csv_file=${CSV_FILE}"
+    echo "summary_file=${SUMMARY_FILE}"
+    echo "managed_gpu_file=${MANAGED_GPU_FILE}"
+    echo
+    echo "=== benchmark command ==="
+    printf "%q " "${BENCH_CMD[@]}"
+    echo
     echo
     echo "=== uname -a ==="
     uname -a || true
@@ -88,11 +166,22 @@ echo "Metadata saved to: ${RUN_DIR}/metadata.txt"
 # Run benchmark
 # ------------------------------------------------------------
 
-"${BENCHMARK_BIN}" \
-    --warmup "${WARMUP}" \
-    --repetitions "${REPETITIONS}" \
-    --output "${CSV_FILE}" \
-    | tee "${RUN_DIR}/benchmark_stdout.log"
+"${BENCH_CMD[@]}" | tee "${RUN_DIR}/benchmark_stdout.log"
+
+if [[ "${DRY_RUN}" == "1" ]]; then
+    echo "============================================================"
+    echo " Dry run completed"
+    echo "============================================================"
+    echo "No benchmark CSV was generated."
+    echo "Run directory:"
+    echo "  ${RUN_DIR}"
+    echo
+    echo "Files:"
+    echo "  ${RUN_DIR}/metadata.txt"
+    echo "  ${RUN_DIR}/benchmark_stdout.log"
+    echo "============================================================"
+    exit 0
+fi
 
 echo "Benchmark CSV saved to: ${CSV_FILE}"
 
@@ -123,6 +212,49 @@ python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
     --large-only \
     | tee "${RUN_DIR}/plot_times_stdout.log"
 
+# Optional focused plots, only if the scripts exist.
+if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
+    python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/managed_prefetch" \
+        --pattern sequential_write \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_managed_prefetch_1GiB_stdout.log" || true
+
+    python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/managed_prefetch" \
+        --pattern sequential_write \
+        --size 256MiB \
+        | tee "${RUN_DIR}/plot_managed_prefetch_256MiB_stdout.log" || true
+fi
+
+if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
+    python3 "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/allocator_comparison" \
+        --pattern sequential_read \
+        --touch-mode warm \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_allocator_seq_read_stdout.log" || true
+
+    python3 "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/allocator_comparison" \
+        --pattern sequential_write \
+        --touch-mode warm \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_allocator_seq_write_stdout.log" || true
+
+    python3 "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/allocator_comparison" \
+        --pattern random_read \
+        --touch-mode warm \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_allocator_random_read_stdout.log" || true
+fi
+
 echo "============================================================"
 echo " Done"
 echo "============================================================"
@@ -135,7 +267,14 @@ echo "  ${SUMMARY_FILE}"
 echo "  ${MANAGED_GPU_FILE}"
 echo "  ${RUN_DIR}/metadata.txt"
 echo
+echo "Logs:"
+echo "  ${RUN_DIR}/benchmark_stdout.log"
+echo "  ${RUN_DIR}/summary_stdout.log"
+echo "  ${RUN_DIR}/managed_gpu_stdout.log"
+echo
 echo "Plots:"
 echo "  ${RUN_DIR}/plots/bandwidth"
 echo "  ${RUN_DIR}/plots/times"
+echo "  ${RUN_DIR}/plots/managed_prefetch"
+echo "  ${RUN_DIR}/plots/allocator_comparison"
 echo "============================================================"

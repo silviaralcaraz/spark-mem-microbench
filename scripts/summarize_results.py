@@ -17,11 +17,53 @@ SIZE_ORDER = {
 }
 
 
+REQUIRED_COLUMNS = {
+    "allocator",
+    "access_device",
+    "access_pattern",
+    "touch_mode",
+    "managed_policy",
+    "size_bytes",
+    "size_label",
+    "repetition",
+    "warmup",
+    "alloc_time_us",
+    "prefetch_time_us",
+    "free_time_us",
+    "access_time_us",
+    "bandwidth_gb_s",
+    "checksum",
+    "status",
+}
+
+
+def parse_bool_series(series: pd.Series) -> pd.Series:
+    if series.dtype == bool:
+        return series
+
+    return (
+        series.astype(str)
+        .str.strip()
+        .str.lower()
+        .map({"true": True, "false": False, "1": True, "0": False})
+        .fillna(False)
+        .astype(bool)
+    )
+
+
 def cv_percent(x: pd.Series) -> float:
     mean = x.mean()
-    if mean == 0:
+    if mean == 0 or pd.isna(mean):
         return np.nan
     return 100.0 * x.std(ddof=1) / mean
+
+
+def validate_columns(df: pd.DataFrame) -> None:
+    missing = sorted(REQUIRED_COLUMNS - set(df.columns))
+    if missing:
+        raise RuntimeError(
+            "Input CSV is missing required columns: " + ", ".join(missing)
+        )
 
 
 def main() -> None:
@@ -41,6 +83,15 @@ def main() -> None:
         help="Output summary CSV file.",
     )
 
+    parser.add_argument(
+        "--ignore-seed",
+        action="store_true",
+        help=(
+            "Do not include random_seed in the grouping. "
+            "Use only if you intentionally want to aggregate across seeds."
+        ),
+    )
+
     args = parser.parse_args()
 
     input_path = Path(args.input)
@@ -48,12 +99,20 @@ def main() -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(input_path)
+    validate_columns(df)
+
+    df["warmup"] = parse_bool_series(df["warmup"])
+
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
 
     if df.empty:
         raise RuntimeError("No valid non-warmup rows found.")
 
     df["size_order"] = df["size_label"].map(SIZE_ORDER)
+
+    # Fallback for custom sizes not listed in SIZE_ORDER.
+    df["size_order"] = df["size_order"].fillna(df["size_bytes"])
+
     df["total_time_us"] = (
         df["alloc_time_us"]
         + df["prefetch_time_us"]
@@ -70,6 +129,9 @@ def main() -> None:
         "size_label",
         "size_order",
     ]
+
+    if "random_seed" in df.columns and not args.ignore_seed:
+        group_cols.append("random_seed")
 
     summary = (
         df.groupby(group_cols)

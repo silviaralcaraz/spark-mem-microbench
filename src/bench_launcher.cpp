@@ -360,6 +360,42 @@ namespace
                   << "status=" << row.status << "\n";
     }
 
+    static void print_experiment_case(const ExperimentCase &exp)
+    {
+        std::cout << "  "
+                  << allocator_to_string(exp.allocator) << ","
+                  << device_to_string(exp.device) << ","
+                  << pattern_to_string(exp.pattern) << ","
+                  << touch_mode_to_string(exp.touch_mode) << ","
+                  << managed_policy_to_string(exp.managed_policy) << ","
+                  << size_label(exp.size_bytes) << ","
+                  << "seed=" << exp.random_seed
+                  << "\n";
+    }
+
+    static void print_dry_run_plan(const BenchmarkConfig &config,
+                                   const std::vector<ExperimentCase> &cases)
+    {
+        int runs_per_case = config.warmup + config.reps;
+        size_t total_rows = cases.size() * static_cast<size_t>(runs_per_case);
+
+        std::cout << "Dry run: no benchmark kernels will be executed.\n";
+        std::cout << "\n";
+        std::cout << "Warmup repetitions per case:   " << config.warmup << "\n";
+        std::cout << "Measured repetitions per case: " << config.reps << "\n";
+        std::cout << "Runs per case:                 " << runs_per_case << "\n";
+        std::cout << "Generated experiment cases:    " << cases.size() << "\n";
+        std::cout << "Total CSV rows if executed:    " << total_rows << "\n";
+        std::cout << "Output CSV:                    " << config.output_csv << "\n";
+        std::cout << "\n";
+        std::cout << "Experiment cases:\n";
+
+        for (const ExperimentCase &exp : cases)
+        {
+            print_experiment_case(exp);
+        }
+    }
+
 } // namespace
 
 BenchmarkRow run_one(const ExperimentCase &exp,
@@ -445,6 +481,14 @@ BenchmarkRow run_one(const ExperimentCase &exp,
 
 void run_benchmark(const BenchmarkConfig &config)
 {
+    auto cases = generate_experiment_cases(config);
+
+    if (config.dry_run)
+    {
+        print_dry_run_plan(config, cases);
+        return;
+    }
+
     std::ofstream csv(config.output_csv);
 
     if (!csv)
@@ -453,8 +497,6 @@ void run_benchmark(const BenchmarkConfig &config)
     }
 
     write_csv_header(csv);
-
-    auto cases = generate_experiment_cases(config);
 
     for (const ExperimentCase &exp : cases)
     {

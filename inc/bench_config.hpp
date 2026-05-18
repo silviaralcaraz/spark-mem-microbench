@@ -15,6 +15,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <algorithm>
+#include <sstream>
 
 #include "bench_types.hpp"
 #include "utils.hpp"
@@ -30,6 +32,12 @@ struct ExperimentCase
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 };
 
+std::vector<size_t> default_sizes();
+std::vector<MemAllocator> default_allocators();
+std::vector<AccessDevice> default_devices();
+std::vector<AccessPattern> default_patterns();
+std::vector<TouchMode> default_touch_modes();
+std::vector<ManagedPolicy> default_managed_policies();
 struct BenchmarkConfig
 {
     int warmup = 5;
@@ -69,6 +77,8 @@ struct BenchmarkConfig
         ManagedPolicy::NoPrefetch,
         ManagedPolicy::PrefetchToCPU,
         ManagedPolicy::PrefetchToGPU};
+
+    bool dry_run = false;
 };
 
 /**
@@ -101,3 +111,22 @@ void validate_config(const BenchmarkConfig &config);
  * @return std::vector<ExperimentCase>
  */
 std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &config);
+
+
+// Single-value parsers
+MemAllocator parse_allocator(const std::string &value);
+AccessDevice parse_access_device(const std::string &value);
+AccessPattern parse_access_pattern(const std::string &value);
+TouchMode parse_touch_mode(const std::string &value);
+ManagedPolicy parse_managed_policy(const std::string &value);
+size_t parse_size_bytes(const std::string &value);
+
+// List parsers
+std::vector<MemAllocator> parse_allocator_list(const std::string &value);
+std::vector<AccessDevice> parse_device_list(const std::string &value);
+std::vector<AccessPattern> parse_pattern_list(const std::string &value);
+std::vector<TouchMode> parse_touch_list(const std::string &value);
+std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
+std::vector<size_t> parse_size_list(const std::string &value);
+
+std::vector<std::string> split_csv_list(const std::string &value);
