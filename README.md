@@ -13,63 +13,16 @@ cmake --build build -j
 ./build/cuda_memory_bench --help
 ```
 
-## Run the microbench
 
-```bash
-./scripts/run_default.sh
-```
-
-## Analize the results
+## Automatize the experiments
 
 ```bash
 chmod +x scripts/*.py
-chmod +x scripts/run_default.sh
+chmod +x scripts/run_microbench.sh
 ```
 
-1. Summarize your results
-    ```bash
-    python3 scripts/summarize_results.py \
-    --input results/spark_cuda_memory_bench.csv \
-    --output results/summary_memory_bench.csv
-    ```
+```bash
+./scripts/run_microbench.sh
+```
 
-    The summary groups by:
-    ```
-    allocator
-    access_device
-    access_pattern
-    touch_mode
-    managed_policy
-    size_label
-    ```
-
-    and computes:
-    ```
-    median
-    mean
-    CV percent
-    ```
-2. Analize GPU memory
-    - Basic
-        ```bash
-        python3 scripts/inspect_managed_gpu.py \
-        --input results/spark_cuda_memory_bench.csv
-        ```
-    - Focus on one pattern
-        ```text
-        cold + no_prefetch
-        cold + prefetch_to_gpu
-        warm + no_prefetch
-        warm + prefetch_to_gpu
-        ```
-
-3. Plot bandwidth
-
-    ```bash
-    python3 scripts/plot_bandwidth.py \
-    --input results/spark_cuda_memory_bench.csv \
-    --output-dir results/plots/bandwidth 
-    ```
-    More options:
-    - `[--large-only]`: Only large sizes.
-    - `[--patterns]`: Only selected patterns ((e.g., `--patterns sequential_read sequential_write`)).
+Check `scripts/README.txt` for getting more info about how to use the scripts.
