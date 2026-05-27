@@ -55,3 +55,17 @@ std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed)
 
     return indices;
 }
+
+bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n)
+{
+    // Read data that was previously written by GPU
+    // Operation is identical to sequential_read
+    bench::data_t checksum = 0;
+
+    for (size_t i = 0; i < n; ++i)
+    {
+        checksum += data[i];
+    }
+
+    return checksum;
+}

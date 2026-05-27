@@ -16,11 +16,29 @@
 
 #include "constants.hpp"
 
+enum class ArchitectureType
+{
+    Discrete,        // No peer access
+    Spark,          // ATS (GPU→CPU, but not CPU→GPU for cudaMalloc)
+    GraceHopper     // NVLink+ATS (bidirectional)
+};
+
+enum class DataType
+{
+    Float32,      // 4 bytes
+    Float64,      // 8 bytes
+    Int32,        // 4 bytes
+    Int64,        // 8 bytes (current)
+    Int16         // 2 bytes
+};
+
 enum class MemAllocator
 {
     Malloc,
     CudaMalloc,
-    CudaMallocManaged
+    CudaMallocManaged,
+    CudaHostAlloc,
+    MallocPlusCudaHostRegistered    
 };
 
 enum class AccessDevice
@@ -36,7 +54,9 @@ enum class AccessPattern
     RandomRead,
     TransferH2D,
     TransferD2H,
-    TransferRoundTrip
+    TransferRoundTrip,
+    CrossDevice_CPUWrite_GPURead,    // CPU writes, GPU reads
+    CrossDevice_GPUWrite_CPURead    // GPU writes, CPU reads
 };
 
 enum class TouchMode
@@ -95,6 +115,7 @@ struct BenchmarkRow
     std::string access_pattern;
     std::string touch_mode;
     std::string managed_policy;
+    std::string data_type; 
 
     size_t size_bytes = 0;
     std::string size_label;

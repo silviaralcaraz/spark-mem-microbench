@@ -42,6 +42,7 @@ namespace
         row.access_pattern = pattern_to_string(exp.pattern);
         row.touch_mode = touch_mode_to_string(exp.touch_mode);
         row.managed_policy = managed_policy_to_string(exp.managed_policy);
+        row.data_type = datatype_to_string(exp.data_type);
 
         row.size_bytes = exp.size_bytes;
         row.size_label = size_label(exp.size_bytes);
@@ -118,10 +119,25 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config)
+    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, AccessPattern pattern)
     {
         if (touch_mode != TouchMode::Warm)
         {
+            return;
+        }
+
+        // Handle cross-device patterns
+        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        {
+            // CPU writes data that GPU will later read
+            cpu_sequential_write(data, n);
+            return;
+        }
+
+        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+        {
+            // GPU writes data that CPU will later read
+            gpu_initialize(data, n, gpu_config);
             return;
         }
 
@@ -143,32 +159,46 @@ namespace
             return 0.0;
         }
 
+        // It uses a dedicated stream and synchronize only that stream, rather than synchronizing the whole device
+        cudaStream_t stream{};
+        CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+
         cudaMemLocation location{};
-        unsigned int flags = 0;
-        cudaStream_t stream = 0;
 
         if (managed_policy == ManagedPolicy::PrefetchToCPU)
         {
             location.type = cudaMemLocationTypeHost;
-            location.id = 0;
+            location.id = 0; // Ignored for cudaMemLocationTypeHost.
         }
         else if (managed_policy == ManagedPolicy::PrefetchToGPU)
         {
             int device_id = 0;
+            int concurrent_managed_access = 0;
+
             CUDA_CHECK(cudaGetDevice(&device_id));
+            // Prefetching to a GPU requires "cudaDevAttrConcurrentManagedAccess" capability
+            CUDA_CHECK(cudaDeviceGetAttribute(&concurrent_managed_access, cudaDevAttrConcurrentManagedAccess, device_id));
+
+            if (!concurrent_managed_access)
+            {
+                CUDA_CHECK(cudaStreamDestroy(stream));
+                throw std::runtime_error("PrefetchToGPU requires cudaDevAttrConcurrentManagedAccess != 0");
+            }
 
             location.type = cudaMemLocationTypeDevice;
             location.id = device_id;
         }
 
-        double p0 = now_us();
+        const double t0 = now_us();
 
-        CUDA_CHECK(cudaMemPrefetchAsync(data, bytes, location, flags, stream));
-        CUDA_CHECK(cudaDeviceSynchronize());
+        CUDA_CHECK(cudaMemPrefetchAsync(data, bytes, location, 0, stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
 
-        double p1 = now_us();
+        const double t1 = now_us();
 
-        return p1 - p0;
+        CUDA_CHECK(cudaStreamDestroy(stream));
+
+        return t1 - t0;
     }
 
     static bench::data_t run_cpu_access_phase(bench::data_t *data,
@@ -296,6 +326,22 @@ namespace
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us)
     {
+        // Handle cross-device patterns
+        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        {
+            // CPU already wrote in warm_memory, GPU now reads
+            return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+        }
+
+        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+        {
+            // GPU already wrote in warm_memory, CPU now reads
+            double a0 = now_us();
+            bench::data_t checksum = cpu_read_gpu_written(data, n);
+            double a1 = now_us();
+            *access_time_us = a1 - a0;
+            return checksum;
+        }
         if (device == AccessDevice::CPU)
         {
             return run_cpu_access_phase(
@@ -336,8 +382,27 @@ namespace
 
     static void print_progress(const BenchmarkRow &row,
                                int repetition,
-                               bool is_warmup)
+                               bool is_warmup,
+                               bool verbose,
+                               int case_num,
+                               int total_cases)
     {
+        if (!verbose)
+        {
+            // Compact output
+            if (case_num % 50 == 0 || case_num == total_cases)
+            {
+                std::cout << "Progress: " << case_num << " / " << total_cases;
+                if (row.status != "ok")
+                {
+                    std::cout << " [FAILED: " << row.status << "]";
+                }
+                std::cout << "\n";
+            }
+            return;
+        }
+
+        // Verbose output (original detailed format)
         std::cout << row.allocator << " "
                   << row.access_device << " "
                   << row.access_pattern << " "
@@ -376,13 +441,14 @@ namespace
 
         std::cout << "Dry run: no benchmark kernels will be executed.\n";
         std::cout << "\n";
-        std::cout << "Warmup repetitions per case:   " << config.warmup << "\n";
-        std::cout << "Measured repetitions per case: " << config.reps << "\n";
-        std::cout << "Runs per case:                 " << runs_per_case << "\n";
-        std::cout << "Generated experiment cases:    " << cases.size() << "\n";
-        std::cout << "Total CSV rows if executed:    " << total_rows << "\n";
-        std::cout << "Output CSV:                    " << config.output_csv << "\n";
-        std::cout << "\n";
+        std::cout << "Architecture:                  " << architecture_to_string(config.arch) << '\n';
+        std::cout << "Warmup repetitions per case:   " << config.warmup << '\n';
+        std::cout << "Measured repetitions per case: " << config.reps << '\n';
+        std::cout << "Runs per case:                 " << runs_per_case << '\n';
+        std::cout << "Generated experiment cases:    " << cases.size() << '\n';
+        std::cout << "Total CSV rows if executed:    " << total_rows << '\n';
+        std::cout << "Output CSV:                    " << config.output_csv << '\n';
+        std::cout << '\n';
         std::cout << "Experiment cases:\n";
 
         for (const ExperimentCase &exp : cases)
@@ -460,6 +526,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 
     try
     {
+        /* ALLOCATION: cpu/gpu allocators */
         AllocationPhase allocation = allocate_phase(exp.allocator, size.n_bytes);
         raw_ptr = allocation.ptr;
         row.alloc_time_us = allocation.time_us;
@@ -468,8 +535,10 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 
         GPULaunchConfig gpu_config = make_optional_gpu_config(exp.device);
 
-        warm_memory(data, size.n_elements, exp.device, exp.touch_mode, gpu_config);
+        /* OPT: WARM ITERS */
+        warm_memory(data, size.n_elements, exp.device, exp.touch_mode, gpu_config, exp.pattern);
 
+        /* PREFETCHING (only with cudaMallocManaged) */
         if (exp.allocator == MemAllocator::CudaMallocManaged)
         {
             row.prefetch_time_us = prefetch_managed_memory(
@@ -478,6 +547,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
                 exp.managed_policy);
         }
 
+        /* ACCESS: cpu/gpu read/write seq/random */
         row.checksum = run_access_phase(
             data,
             size.n_elements,
@@ -488,11 +558,15 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
             gpu_config,
             &row.access_time_us);
 
+        /* BANDWIDTH CALCULATION */
         row.bandwidth_gb_s = compute_bandwidth_gb_s(
             size.n_bytes,
             row.access_time_us);
 
-        row.free_time_us = free_phase(exp.allocator, raw_ptr);
+        /* DEALLOCATION */
+        row.free_time_us = free_phase(
+            exp.allocator,
+            raw_ptr);
     }
     catch (const std::exception &e)
     {
@@ -532,21 +606,53 @@ void run_benchmark(const BenchmarkConfig &config)
 
     write_csv_header(csv);
 
+    const int total_runs = static_cast<int>(cases.size()) * (config.warmup + config.reps);
+
+    int current_run = 0;
+    int current_case = 0;
+
+    if (!config.verbose)
+    {
+        std::cout << "Total cases: " << cases.size() << '\n'
+                  << "Warmup: " << config.warmup
+                  << ", Repetitions: " << config.reps << '\n'
+                  << "Total runs: " << total_runs << "\n\n"
+                  << std::flush;
+    }
+
     for (const ExperimentCase &exp : cases)
     {
-        int total_runs = config.warmup + config.reps;
+        ++current_case;
 
-        for (int r = 0; r < total_runs; ++r)
+        if (!config.verbose)
         {
-            bool is_warmup = r < config.warmup;
-            int repetition = is_warmup ? r : r - config.warmup;
+            std::cout << "Running case " << current_case
+                      << " / " << cases.size() << '\n'
+                      << std::flush;
+        }
+
+        const int total_runs_per_case = config.warmup + config.reps;
+
+        for (int r = 0; r < total_runs_per_case; ++r)
+        {
+            ++current_run;
+
+            const bool is_warmup = r < config.warmup;
+            const int repetition = is_warmup ? r : r - config.warmup;
 
             BenchmarkRow row = run_one(exp, repetition, is_warmup);
 
             write_csv_row(csv, row);
-            print_progress(row, repetition, is_warmup);
+
+            if (config.verbose)
+            {
+                print_progress(row, repetition, is_warmup,
+                               config.verbose, current_run, total_runs);
+                std::cout << std::flush;
+            }
         }
     }
 
-    std::cout << "Results written to: " << config.output_csv << "\n";
+    std::cout << "\nResults written to: " << config.output_csv << '\n'
+              << std::flush;
 }

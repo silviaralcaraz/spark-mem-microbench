@@ -27,3 +27,5 @@ bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n);
 bench::data_t cpu_random_read(const bench::data_t *data, const std::vector<bench::index_t> &indices);
 
 std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed);
+
+bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n);

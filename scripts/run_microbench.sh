@@ -25,6 +25,8 @@ WARMUP="${WARMUP:-5}"
 REPETITIONS="${REPETITIONS:-10}"
 RANDOM_SEED="${RANDOM_SEED:-12345}"
 DRY_RUN="${DRY_RUN:-0}"
+ARCH="${ARCH:-spark}"
+VERBOSE="${VERBOSE:-0}"
 
 # ------------------------------------------------------------
 # Experiment dimensions
@@ -46,6 +48,7 @@ PATTERN="${PATTERN:-all}"
 TOUCH="${TOUCH:-all}"
 MANAGED_POLICY="${MANAGED_POLICY:-all}"
 SIZE="${SIZE:-all}"
+DATA_TYPE="${DATA_TYPE:-int64}"
 
 mkdir -p "${RUN_DIR}"
 
@@ -60,6 +63,7 @@ echo "Warmup:           ${WARMUP}"
 echo "Repetitions:      ${REPETITIONS}"
 echo "Random seed:      ${RANDOM_SEED}"
 echo "Dry run:          ${DRY_RUN}"
+echo "ARCH:         ${ARCH}"
 echo
 echo "Allocator:        ${ALLOCATOR}"
 echo "Device:           ${DEVICE}"
@@ -67,6 +71,7 @@ echo "Pattern:          ${PATTERN}"
 echo "Touch:            ${TOUCH}"
 echo "Managed policy:   ${MANAGED_POLICY}"
 echo "Size:             ${SIZE}"
+echo "Data type:        ${DATA_TYPE}" 
 echo
 echo "Output CSV:       ${CSV_FILE}"
 echo "============================================================"
@@ -97,10 +102,15 @@ BENCH_CMD=(
     --repetitions "${REPETITIONS}"
     --random-seed "${RANDOM_SEED}"
     --output "${CSV_FILE}"
+    --arch "${ARCH}"
 )
 
 if [[ "${DRY_RUN}" == "1" ]]; then
     BENCH_CMD+=(--dry-run)
+fi
+
+if [[ "${VERBOSE}" == "1" ]]; then  # NEW - Add this block
+    BENCH_CMD+=(--verbose)
 fi
 
 # ------------------------------------------------------------
@@ -119,6 +129,7 @@ fi
     echo "repetitions=${REPETITIONS}"
     echo "random_seed=${RANDOM_SEED}"
     echo "dry_run=${DRY_RUN}"
+    echo "ARCH=${ARCH}"
     echo
     echo "allocator=${ALLOCATOR}"
     echo "device=${DEVICE}"
@@ -126,6 +137,7 @@ fi
     echo "touch=${TOUCH}"
     echo "managed_policy=${MANAGED_POLICY}"
     echo "size=${SIZE}"
+    echo "data_type=${DATA_TYPE}" 
     echo
     echo "csv_file=${CSV_FILE}"
     echo "summary_file=${SUMMARY_FILE}"
@@ -213,21 +225,15 @@ python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
     | tee "${RUN_DIR}/plot_times_stdout.log"
 
 # Optional focused plots, only if the scripts exist.
-for PLOT_SIZE in 256MiB 1GiB 2GiB 4GiB 8GiB; do
-    python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
-        --input "${CSV_FILE}" \
-        --output-dir "${RUN_DIR}/plots/managed_prefetch" \
-        --pattern sequential_write \
-        --size "${PLOT_SIZE}" \
-        | tee "${RUN_DIR}/plot_managed_prefetch_${PLOT_SIZE}_stdout.log" || true
-done
-
-    python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
-        --input "${CSV_FILE}" \
-        --output-dir "${RUN_DIR}/plots/managed_prefetch" \
-        --pattern sequential_write \
-        --size 256MiB \
-        | tee "${RUN_DIR}/plot_managed_prefetch_256MiB_stdout.log" || true
+if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
+    for PLOT_SIZE in 256MiB 1GiB 2GiB 4GiB 8GiB; do
+        python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
+            --input "${CSV_FILE}" \
+            --output-dir "${RUN_DIR}/plots/managed_prefetch" \
+            --pattern sequential_write \
+            --size "${PLOT_SIZE}" \
+            | tee "${RUN_DIR}/plot_managed_prefetch_${PLOT_SIZE}_stdout.log" || true
+    done
 fi
 
 if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then

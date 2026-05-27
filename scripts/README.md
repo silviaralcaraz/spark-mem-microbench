@@ -1,22 +1,21 @@
 # CUDA Memory Microbenchmark Scripts
 
+Helper scripts to run and analyze benchmark results.
 
-This folder contains helper scripts to run and analyze the results obtained with this microbenchmark.
+## Organization
 
-**Organization of the experiments**
+**C++ binary** does:
+  - Parse experiment dimensions
+  - Expand valid experiment combinations
+  - Skip invalid combinations
+  - Run benchmarks
+  - Write raw CSV
 
-What does C++ binary?
-  - parsing experiment dimensions
-  - expanding valid experiment combinations
-  - skipping invalid combinations
-  - running the benchmark
-  - writing the raw CSV
-
-What do the scripts?
-  - launching benchmark campaigns
-  - collecting metadata
-  - running analysis
-  - generating plots
+**Scripts** do:
+  - Launch benchmark campaigns
+  - Collect system metadata
+  - Run analysis
+  - Generate plots
 
 
 ## Main launcher: `run_microbench.sh`
@@ -48,21 +47,24 @@ This directory contains:
 The launcher is configured through environment variables, such as:
 
     WARMUP
-        Number of warmup repetitions per experiment case.
+        Warmup repetitions per experiment case.
         Default: 5
 
     REPETITIONS
-        Number of measured repetitions per experiment case.
+        Measured repetitions per experiment case.
         Default: 10
 
     RANDOM_SEED
-        Seed used to generate deterministic random-access permutations.
+        Seed for deterministic random-access permutations.
         Default: 12345
 
     DRY_RUN
-        If set to 1, the benchmark prints the expanded experiment plan but
-        does not execute kernels or write the benchmark CSV.
+        If 1, print experiment plan without execution.
         Default: 0
+
+    ARCH
+        Target architecture: spark, discrete, gh (GraceHopper)
+        Default: spark
 
     ...
 
@@ -73,7 +75,19 @@ Each dimension accepts: `SIZE=all`, a single value (e.g., `SIZE=256MiB`), a comm
 
 Valid options:
 
-- **ALLOCATOR**: `all malloc cudaMalloc cudaMallocManaged`
+- **ALLOCATOR**: 
+   - `all`
+   - `malloc` — Host memory (CPU)
+   - `cudaMalloc` — Device memory (GPU)
+   - `cudaMallocManaged` — Unified memory (managed by CUDA)
+   - `cudaHostAlloc` — Allocates pinned host memory, optionally with explicit properties
+        - Options:
+            - `cudaHostAllocDefault`: Allocates pinned/page-locked host memory using CUDA runtime (default version emulates `cudaMallocHost`)
+            - `cudaHostAllocMapped`: Map the host allocation into the device address space so a kernel can directly access it.
+            - `cudaHostAllocPortable`: Make the pinned-memory benefits available across CUDA contexts/devices. 
+            - `cudaHostAllocWriteCombined`: Allocate write-combined host memory, potentially improving CPU→GPU transfers but making CPU reads very slow.
+   - `mallocPlusCudaHostRegistered` — Converts an already existing host allocation into CUDA-registered host memory registration
+
 - **DEVICE**:
   `all
   cpu
@@ -118,6 +132,15 @@ allocator and access device. For example:
   1GiB
 `
   - Accepted suffixes: `K, KiB, M, MiB, G, GiB`
+
+- **DATA_TYPE**
+
+        all
+        int16 — 2-byte integers
+        int32 — 4-byte integers
+        int64 — 8-byte integers (default)
+        float32 — 32-bit floats
+        float64 — 64-bit floats
 
 
 #### Invalid combinations
