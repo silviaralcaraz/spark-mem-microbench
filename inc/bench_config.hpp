@@ -40,6 +40,7 @@ std::vector<AccessPattern> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
 std::vector<DataType> default_data_types();
+
 struct BenchmarkConfig
 {
     int warmup = 5;

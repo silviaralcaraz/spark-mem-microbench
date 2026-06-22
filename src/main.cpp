@@ -5,6 +5,7 @@ int main(int argc, char **argv)
 {
     try
     {
+        // Load benchmark configuration from CLI
         BenchmarkConfig config = parse_args(argc, argv);
         validate_config(config);
 

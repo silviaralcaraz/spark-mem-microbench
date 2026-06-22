@@ -7,7 +7,7 @@ Study the different CUDA methods for managing memory, which is specially interes
 ## Run the benchmark
 
 ```bash
-WARMUP=5 REPETITIONS=10 ./scripts/run_default.sh
+WARMUP=5 REPETITIONS=10 ./scripts/run_microbench.sh
 ```
 
 ## Microbench coverage
@@ -33,14 +33,12 @@ WARMUP=5 REPETITIONS=10 ./scripts/run_default.sh
 
 ## TODOs (last update: 18/05/2026)
 
-- Added pinned memory options
 - Improved random memory experiments
    1. bandwidth vs size
    2. access_time_us vs size
    3. CV% vs size
    4. per-repetition scatter plot for 4GiB and 8GiB
    5. comparison across random seeds if available
-- Include ATS (https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/understanding-memory.html#memory-unified-address-translation-services) to the comparison.
 - Compare throughput results with NVBench, just for cheking. https://github.com/NVIDIA/nvbench/blob/main/examples/throughput.cu 
 - Add NVIDIA metrics to improve the analysis
    - NCU (nvcc v13.1 on the Spark)

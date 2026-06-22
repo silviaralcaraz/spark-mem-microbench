@@ -587,10 +587,16 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
     return row;
 }
 
+/**
+ * @brief Run the benchmark with the given configuration & writing results to CSV.
+ *
+ * @param config
+ */
 void run_benchmark(const BenchmarkConfig &config)
 {
     auto cases = generate_experiment_cases(config);
 
+    // Just to check the config and print the plan (no running).
     if (config.dry_run)
     {
         print_dry_run_plan(config, cases);

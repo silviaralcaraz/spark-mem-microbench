@@ -4,11 +4,15 @@ CUDA memory benchmark for testing different memory allocation strategies, access
 
 ## Key features
 - Multiple allocators: `malloc`, `cudaMalloc`, `cudaMallocManaged`, `cudaHostAlloc (default -> emulates cudaMallocHost)`, `malloc` + `cudaHostRegistered`
-- Multiple access patterns: Sequential read/write, random read, explicit transfers (H2D, D2H, roundtrip)
+- Multiple access patterns:
+    - Sequential read/write
+    - Random read
+    - Cross-device access patterns (CPU↔GPU transfers)
+    - Explicit transfers (H2D, D2H, roundtrip)
 - Multiple data types: int16, int32, int64, float32, float64
-- Architecture support: Discrete GPU, Spark (ATS), GraceHopper (NVLink+ATS)
+- Architecture support: Discrete, Unified Memory.
 - Touch modes: Cold (uninitialized) and Warm (pre-initialized)
-- Managed memory policies: No prefetch, prefetch to CPU, prefetch to GPU
+- Managed memory policies: No prefetch, prefetch to CPU, prefetch to GPU.
 
 ## Compilation
 

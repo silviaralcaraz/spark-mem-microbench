@@ -606,6 +606,8 @@ void print_help(const char *program_name)
         << "        malloc\n"
         << "        cudaMalloc\n"
         << "        cudaMallocManaged\n"
+        << "        cudaHostAlloc\n"
+        << "        mallocPlusCudaHostRegistered\n"
         << "      Examples:\n"
         << "        --allocator all\n"
         << "        --allocator cudaMalloc\n"
@@ -725,6 +727,11 @@ void print_help(const char *program_name)
         << "\n";
 }
 
+/**
+ * @brief Validate the benchmark configuration.
+ *
+ * @param config
+ */
 void validate_config(const BenchmarkConfig &config)
 {
     if (config.warmup < 0)
@@ -799,6 +806,10 @@ ArchitectureType parse_architecture(const std::string &value)
         ". Valid values: spark, discrete, gh");
 }
 
+/**
+ * @brief Parse command-line arguments into a BenchmarkConfig struct.
+ *
+ */
 BenchmarkConfig parse_args(int argc, char **argv)
 {
     BenchmarkConfig config;
@@ -893,25 +904,26 @@ BenchmarkConfig parse_args(int argc, char **argv)
     return config;
 }
 
-// Helper: Check if cross-device pattern matches device
-static bool is_valid_cross_device_combination(
-    AccessPattern pattern,
-    AccessDevice device)
+/**
+ * @brief Helper for checking if cross-device pattern matches device.
+ *
+ */
+static bool is_valid_cross_device_combination(AccessPattern pattern, AccessDevice device)
 {
     if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
         return device == AccessDevice::GPU;  // GPU reads
-    
+
     if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
         return device == AccessDevice::CPU;  // CPU reads
-    
+
     return false;
 }
 
 /**
- * @brief Generate single-device (CPU or GPU) experiment cases
- * 
- * @param config 
- * @param cases 
+ * @brief Generate single-device (CPU or GPU) experiment cases.
+ *
+ * @param config
+ * @param cases
  */
 static void generate_single_device_cases(const BenchmarkConfig& config, std::vector<ExperimentCase>& cases)
 {
@@ -945,7 +957,7 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
 
                             // Handle prefetch + warm touch rule:
                             // If warm touch AND has prefetch policy, only use NoPrefetch
-                            if (touch_mode == TouchMode::Warm && 
+                            if (touch_mode == TouchMode::Warm &&
                                 (managed_policy == ManagedPolicy::PrefetchToCPU ||
                                  managed_policy == ManagedPolicy::PrefetchToGPU))
                             {
@@ -965,8 +977,8 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
 
                             for (size_t size : config.sizes)
                             {
-                                cases.push_back({allocator, device, pattern, 
-                                               touch_mode, managed_policy, 
+                                cases.push_back({allocator, device, pattern,
+                                               touch_mode, managed_policy,
                                                data_type, size, config.random_seed});
                             }
                         }
@@ -979,9 +991,9 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
 
 /**
  * @brief Generate cross-device (CPU↔GPU) experiment cases
- * 
- * @param config 
- * @param cases 
+ *
+ * @param config
+ * @param cases
  */
 static void generate_cross_device_cases(
     const BenchmarkConfig& config,
@@ -1009,13 +1021,13 @@ static void generate_cross_device_cases(
                     // Cross-device is always warm and no prefetch
                     for (size_t size : config.sizes)
                     {
-                        cases.push_back({allocator, 
-                                        device, 
-                                        pattern, 
+                        cases.push_back({allocator,
+                                        device,
+                                        pattern,
                                         TouchMode::Warm,
                                         ManagedPolicy::NotApplicable,
-                                        data_type, 
-                                        size, 
+                                        data_type,
+                                        size,
                                         config.random_seed});
                     }
                 }
@@ -1025,16 +1037,16 @@ static void generate_cross_device_cases(
 }
 
 /**
- * @brief Main experiment generator: orchestrates both single and cross-device cases
- * 
- * @param config 
- * @return std::vector<ExperimentCase> 
+ * @brief Main experiment generator: orchestrates both single and cross-device cases.
+ *
+ * @param config
+ * @return std::vector<ExperimentCase>
  */
 std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig& config)
 {
     std::vector<ExperimentCase> cases;
 
-    // Generate single-device cases (normal read/write)
+    // Generate single-device cases (CPU or GPU read/write)
     generate_single_device_cases(config, cases);
 
     // Generate cross-device cases (CPU↔GPU)
