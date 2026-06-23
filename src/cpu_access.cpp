@@ -6,16 +6,16 @@ bench::data_t cpu_sequential_write(bench::data_t *data, size_t n)
 
     for (size_t i = 0; i < n; ++i)
     {
-        data[i] = static_cast<uint64_t>(i + 1);
+        data[i] = static_cast<bench::data_t>(i + 1);
         checksum += data[i];
     }
 
     return checksum;
 }
 
-uint64_t cpu_sequential_read(const uint64_t *data, size_t n)
+bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n)
 {
-    uint64_t checksum = 0;
+    bench::data_t checksum = 0;
 
     for (size_t i = 0; i < n; ++i)
     {
@@ -29,7 +29,7 @@ bench::data_t cpu_random_read(
     const bench::data_t *data,
     const std::vector<bench::index_t> &indices)
 {
-    uint64_t checksum = 0;
+    bench::data_t checksum = 0;
 
     for (uint32_t idx : indices)
     {

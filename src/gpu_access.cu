@@ -41,7 +41,6 @@ __global__ void gpu_sequential_write_kernel(bench::data_t *data,
         local += data[i];
     }
 
-    // uint64_t is used for simplifying data type selection. Doesn't really matter for checksums
     uint64_t val = static_cast<uint64_t>(local);
     atomicAdd(reinterpret_cast<unsigned long long *>(checksum), val);
 }
@@ -68,7 +67,6 @@ __global__ void gpu_sequential_read_kernel(const bench::data_t *data,
         local += data[i];
     }
 
-    // uint64_t is used for simplifying data type selection. Doesn't really matter for checksums
     uint64_t val = static_cast<uint64_t>(local);
     atomicAdd(reinterpret_cast<unsigned long long *>(checksum), val);
 }

@@ -61,11 +61,6 @@ The launcher is configured through environment variables, such as:
     DRY_RUN
         If 1, print experiment plan without execution.
         Default: 0
-
-    ARCH
-        Target architecture: spark, discrete, gh (GraceHopper)
-        Default: spark
-
     ...
 
 
@@ -133,14 +128,7 @@ allocator and access device. For example:
 `
   - Accepted suffixes: `K, KiB, M, MiB, G, GiB`
 
-- **DATA_TYPE**
-
-        all
-        int16 — 2-byte integers
-        int32 — 4-byte integers
-        int64 — 8-byte integers (default)
-        float32 — 32-bit floats
-        float64 — 64-bit floats
+The benchmark uses one fixed element type: `bench::data_t` (`uint64_t`). The launcher records this in `metadata.txt` for experiment provenance.
 
 
 #### Invalid combinations

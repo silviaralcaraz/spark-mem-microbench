@@ -16,22 +16,6 @@
 
 #include "constants.hpp"
 
-enum class ArchitectureType
-{
-    Discrete,        // No peer access
-    Spark,          // ATS (GPU→CPU, but not CPU→GPU for cudaMalloc)
-    GraceHopper     // NVLink+ATS (bidirectional)
-};
-
-enum class DataType
-{
-    Float32,      // 4 bytes
-    Float64,      // 8 bytes
-    Int32,        // 4 bytes
-    Int64,        // 8 bytes (current)
-    Int16         // 2 bytes
-};
-
 enum class MemAllocator
 {
     Malloc,
@@ -115,7 +99,6 @@ struct BenchmarkRow
     std::string access_pattern;
     std::string touch_mode;
     std::string managed_policy;
-    std::string data_type; 
 
     size_t size_bytes = 0;
     std::string size_label;

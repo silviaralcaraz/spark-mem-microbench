@@ -42,7 +42,6 @@ namespace
         row.access_pattern = pattern_to_string(exp.pattern);
         row.touch_mode = touch_mode_to_string(exp.touch_mode);
         row.managed_policy = managed_policy_to_string(exp.managed_policy);
-        row.data_type = datatype_to_string(exp.data_type);
 
         row.size_bytes = exp.size_bytes;
         row.size_label = size_label(exp.size_bytes);
@@ -441,7 +440,6 @@ namespace
 
         std::cout << "Dry run: no benchmark kernels will be executed.\n";
         std::cout << "\n";
-        std::cout << "Architecture:                  " << architecture_to_string(config.arch) << '\n';
         std::cout << "Warmup repetitions per case:   " << config.warmup << '\n';
         std::cout << "Measured repetitions per case: " << config.reps << '\n';
         std::cout << "Runs per case:                 " << runs_per_case << '\n';

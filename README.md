@@ -1,6 +1,6 @@
 # spark-mem-microbench
 
-CUDA memory benchmark for testing different memory allocation strategies, access patterns, and architectures (Discrete GPU, Spark with ATS, GraceHopper with NVLink+ATS).
+Microbenchmarks for studying the memory system of the NVIDIA DGX Spark Box.
 
 ## Key features
 - Multiple allocators: `malloc`, `cudaMalloc`, `cudaMallocManaged`, `cudaHostAlloc (default -> emulates cudaMallocHost)`, `malloc` + `cudaHostRegistered`
@@ -9,8 +9,7 @@ CUDA memory benchmark for testing different memory allocation strategies, access
     - Random read
     - Cross-device access patterns (CPU↔GPU transfers)
     - Explicit transfers (H2D, D2H, roundtrip)
-- Multiple data types: int16, int32, int64, float32, float64
-- Architecture support: Discrete, Unified Memory.
+- Single benchmark element type: `bench::data_t` (`uint64_t`)
 - Touch modes: Cold (uninitialized) and Warm (pre-initialized)
 - Managed memory policies: No prefetch, prefetch to CPU, prefetch to GPU.
 
