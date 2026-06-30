@@ -32,27 +32,27 @@ std::string device_to_string(AccessDevice device)
     return "unknown";
 }
 
-std::string pattern_to_string(AccessPattern pattern)
+std::string pattern_to_string(LegacyAccessPattern pattern)
 {
     switch (pattern)
     {
-    case AccessPattern::SequentialWrite:
+    case LegacyAccessPattern::SequentialWrite:
         return "sequential_write";
-    case AccessPattern::SequentialRead:
+    case LegacyAccessPattern::SequentialRead:
         return "sequential_read";
-    case AccessPattern::RandomRead:
+    case LegacyAccessPattern::RandomRead:
         return "random_read";
-    case AccessPattern::RandomWrite:
+    case LegacyAccessPattern::RandomWrite:
         return "random_write";
-    case AccessPattern::TransferH2D:
+    case LegacyAccessPattern::TransferH2D:
         return "copy_h2d";
-    case AccessPattern::TransferD2H:
+    case LegacyAccessPattern::TransferD2H:
         return "copy_d2h";
-    case AccessPattern::TransferRoundTrip:
+    case LegacyAccessPattern::TransferRoundTrip:
         return "copy_roundtrip";
-    case AccessPattern::CrossDevice_CPUWrite_GPURead:
+    case LegacyAccessPattern::CrossDevice_CPUWrite_GPURead:
         return "cross_device_cpu_write_gpu_read";
-    case AccessPattern::CrossDevice_GPUWrite_CPURead:
+    case LegacyAccessPattern::CrossDevice_GPUWrite_CPURead:
         return "cross_device_gpu_write_cpu_read";
     }
 
@@ -116,10 +116,11 @@ std::string size_label(size_t bytes)
 bool is_valid_combination(MemAllocator allocator, AccessDevice device)
 {
     // CudaMalloc is only valid with GPU device, even in the DGX Spark,
-    // when trying to access the mem from the CPU, it will fail with an invalid pointer error
-    if (allocator == MemAllocator::CudaMalloc && device == AccessDevice::CPU)
+    // when trying to access the mem from the CPU, it will fail with an invalid pointer error.
+    // Plain malloc remains valid for GPU access on DGX Spark and is intentionally benchmarked.
+    if (allocator == MemAllocator::CudaMalloc)
     {
-        return false;
+        return device == AccessDevice::GPU;
     }
 
     return true;
@@ -128,17 +129,17 @@ bool is_valid_combination(MemAllocator allocator, AccessDevice device)
 bool is_valid_managed_policy(MemAllocator allocator,
                              AccessDevice device,
                              ManagedPolicy policy,
-                             AccessPattern access_pattern)
+                             LegacyAccessPattern access_pattern)
 {
     if (allocator != MemAllocator::CudaMallocManaged)
     {
         return policy == ManagedPolicy::NoPrefetch;
     }
 
-    if (access_pattern == AccessPattern::CrossDevice_CPUWrite_GPURead ||
-        access_pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+    if (access_pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead ||
+        access_pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
     {
-        return policy == ManagedPolicy::NotApplicable;
+        return policy == ManagedPolicy::NoPrefetch;
     }
 
     if (policy == ManagedPolicy::NoPrefetch)
@@ -159,11 +160,11 @@ bool is_valid_managed_policy(MemAllocator allocator,
     return false;
 }
 
-bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode)
+bool is_valid_touch_pattern(LegacyAccessPattern pattern, TouchMode touch_mode)
 {
     if (touch_mode == TouchMode::Cold &&
-        (pattern == AccessPattern::SequentialRead ||
-         pattern == AccessPattern::RandomRead)) // Reads are always warm (data must be written first)
+        (pattern == LegacyAccessPattern::SequentialRead ||
+         pattern == LegacyAccessPattern::RandomRead)) // Reads are always warm (data must be written first)
     {
         return false;
     }
@@ -171,15 +172,15 @@ bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode)
     return true;
 }
 
-bool is_transfer_pattern(AccessPattern pattern)
+bool is_transfer_pattern(LegacyAccessPattern pattern)
 {
-    return pattern == AccessPattern::TransferH2D ||
-           pattern == AccessPattern::TransferD2H ||
-           pattern == AccessPattern::TransferRoundTrip;
+    return pattern == LegacyAccessPattern::TransferH2D ||
+           pattern == LegacyAccessPattern::TransferD2H ||
+           pattern == LegacyAccessPattern::TransferRoundTrip;
 }
 
-bool is_cross_device_pattern(AccessPattern pattern)
+bool is_cross_device_pattern(LegacyAccessPattern pattern)
 {
-    return pattern == AccessPattern::CrossDevice_CPUWrite_GPURead ||
-           pattern == AccessPattern::CrossDevice_GPUWrite_CPURead;
+    return pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead ||
+           pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead;
 }

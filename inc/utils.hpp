@@ -19,7 +19,7 @@
 
 std::string allocator_to_string(MemAllocator kind);
 std::string device_to_string(AccessDevice device);
-std::string pattern_to_string(AccessPattern pattern);
+std::string pattern_to_string(LegacyAccessPattern pattern);
 std::string touch_mode_to_string(TouchMode mode);
 std::string managed_policy_to_string(ManagedPolicy policy);
 
@@ -31,10 +31,10 @@ bool is_valid_combination(MemAllocator allocator,
 bool is_valid_managed_policy(MemAllocator allocator,
                              AccessDevice device,
                              ManagedPolicy policy,
-                            AccessPattern access_pattern);
+                            LegacyAccessPattern access_pattern);
 
-bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode);
+bool is_valid_touch_pattern(LegacyAccessPattern pattern, TouchMode touch_mode);
 
-bool is_transfer_pattern(AccessPattern pattern);
+bool is_transfer_pattern(LegacyAccessPattern pattern);
 
-bool is_cross_device_pattern(AccessPattern pattern);
+bool is_cross_device_pattern(LegacyAccessPattern pattern);

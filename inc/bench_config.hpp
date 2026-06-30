@@ -21,21 +21,45 @@
 #include "bench_types.hpp"
 #include "utils.hpp"
 
-struct ExperimentCase
+/* Structs with definitions of predefined experiments */
+struct SingleDeviceSpec
 {
-    MemAllocator allocator;
     AccessDevice device;
     AccessPattern pattern;
+    AccessOp op;
     TouchMode touch_mode;
     ManagedPolicy managed_policy;
+};
+
+struct ProducerConsumerSpec
+{
+    AccessDevice producer;
+    AccessDevice consumer;
+    AccessPattern consumer_pattern;
+};
+
+struct ExplicitCopySpec
+{
+    CopyDirection direction;
+};
+
+/* Struct which contains the experiment info */
+struct ExperimentCase
+{
+    ExperimentMode mode;
+    MemAllocator allocator;
     size_t size_bytes;
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
+
+    SingleDeviceSpec single_device{};
+    ProducerConsumerSpec producer_consumer{};
+    ExplicitCopySpec explicit_copy{};
 };
 
 std::vector<size_t> default_sizes();
 std::vector<MemAllocator> default_allocators();
 std::vector<AccessDevice> default_devices();
-std::vector<AccessPattern> default_patterns();
+std::vector<LegacyAccessPattern> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
 
@@ -48,15 +72,15 @@ struct BenchmarkConfig
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 
     std::vector<size_t> sizes = {
-        //4ull * bench::KiB,
-        //64ull * bench::KiB,
-        //1ull * bench::MiB,
+        // 4ull * bench::KiB,
+        // 64ull * bench::KiB,
+        // 1ull * bench::MiB,
         4ull * bench::MiB,
         12ull * bench::MiB,
         256ull * bench::MiB,
         512ull * bench::MiB,
         1ull * bench::GiB,
-        10ull * bench::GiB,    
+        10ull * bench::GiB,
     };
 
     std::vector<MemAllocator> allocators = {
@@ -70,11 +94,11 @@ struct BenchmarkConfig
         AccessDevice::CPU,
         AccessDevice::GPU};
 
-    std::vector<AccessPattern> patterns = {
-        AccessPattern::SequentialWrite,
-        AccessPattern::SequentialRead,
-        AccessPattern::RandomRead,
-        AccessPattern::RandomWrite};
+    std::vector<LegacyAccessPattern> patterns = {
+        LegacyAccessPattern::SequentialWrite,
+        LegacyAccessPattern::SequentialRead,
+        LegacyAccessPattern::RandomRead,
+        LegacyAccessPattern::RandomWrite};
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,
@@ -124,7 +148,7 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
 // Single-value parsers
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
-AccessPattern parse_access_pattern(const std::string &value);
+LegacyAccessPattern parse_access_pattern(const std::string &value); //temp parser
 TouchMode parse_touch_mode(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
@@ -132,8 +156,14 @@ size_t parse_size_bytes(const std::string &value);
 // List parsers
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
 std::vector<AccessDevice> parse_device_list(const std::string &value);
-std::vector<AccessPattern> parse_pattern_list(const std::string &value);
+std::vector<LegacyAccessPattern> parse_pattern_list(const std::string &value); // temp parser
 std::vector<TouchMode> parse_touch_list(const std::string &value);
 std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
 std::vector<size_t> parse_size_list(const std::string &value);
 std::vector<std::string> split_csv_list(const std::string &value);
+
+// Temporal helpers
+LegacyAccessPattern legacy_pattern_for_case(const ExperimentCase &exp);
+AccessDevice access_device_for_case(const ExperimentCase &exp);
+TouchMode touch_mode_for_case(const ExperimentCase &exp);
+ManagedPolicy managed_policy_for_case(const ExperimentCase &exp);

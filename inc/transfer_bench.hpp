@@ -17,5 +17,5 @@ struct TransferResult
     bench::data_t checksum = 0;
 };
 
-TransferResult run_explicit_transfer_benchmark(AccessPattern pattern,
+TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
                                                size_t bytes);

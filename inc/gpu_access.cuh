@@ -38,7 +38,7 @@ bench::data_t gpu_read_cpu_written(bench::data_t* data,
 bench::data_t gpu_run_access(
     bench::data_t* data,
     size_t n,
-    AccessPattern pattern,
+    LegacyAccessPattern pattern,
     const std::vector<bench::index_t>* indices_host,
     const GPULaunchConfig& config,
     double* access_time_us

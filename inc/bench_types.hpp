@@ -16,6 +16,33 @@
 
 #include "constants.hpp"
 
+enum class ExperimentMode
+{
+    SingleDevice,
+    ProducerConsumer,
+    ExplicitCopy
+};
+
+enum class AccessPattern
+{
+    Sequential,
+    Random
+};
+
+enum class AccessOp
+{
+    Read,
+    Write
+};
+
+// Explicit copy experiments (used for comparison with UM accesses)
+enum class CopyDirection
+{
+    H2D,
+    D2H,
+    RoundTrip
+};
+
 enum class MemAllocator
 {
     Malloc,
@@ -31,19 +58,6 @@ enum class AccessDevice
     GPU
 };
 
-enum class AccessPattern
-{
-    SequentialWrite,
-    SequentialRead,
-    RandomRead,
-    RandomWrite,
-    TransferH2D,
-    TransferD2H,
-    TransferRoundTrip,
-    CrossDevice_CPUWrite_GPURead,    // CPU writes, GPU reads
-    CrossDevice_GPUWrite_CPURead    // GPU writes, CPU reads
-};
-
 enum class TouchMode
 {
     Cold,
@@ -56,6 +70,23 @@ enum class ManagedPolicy
     NoPrefetch,
     PrefetchToCPU,
     PrefetchToGPU
+};
+
+
+
+
+//TODO: remove 
+enum class LegacyAccessPattern
+{
+    SequentialWrite,
+    SequentialRead,
+    RandomRead,
+    RandomWrite,
+    TransferH2D,
+    TransferD2H,
+    TransferRoundTrip,
+    CrossDevice_CPUWrite_GPURead,    // CPU writes, GPU reads
+    CrossDevice_GPUWrite_CPURead    // GPU writes, CPU reads
 };
 
 struct SparkMemoryInfo

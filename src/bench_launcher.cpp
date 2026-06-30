@@ -37,11 +37,13 @@ namespace
     {
         BenchmarkRow row;
 
+        LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
+
         row.allocator = allocator_to_string(exp.allocator);
-        row.access_device = device_to_string(exp.device);
-        row.access_pattern = pattern_to_string(exp.pattern);
-        row.touch_mode = touch_mode_to_string(exp.touch_mode);
-        row.managed_policy = managed_policy_to_string(exp.managed_policy);
+        row.access_device = device_to_string(access_device_for_case(exp));
+        row.access_pattern = pattern_to_string(legacy_pattern);
+        row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
+        row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
 
         row.size_bytes = exp.size_bytes;
         row.size_label = size_label(exp.size_bytes);
@@ -118,7 +120,7 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, AccessPattern pattern)
+    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, LegacyAccessPattern pattern)
     {
         if (touch_mode != TouchMode::Warm)
         {
@@ -126,14 +128,14 @@ namespace
         }
 
         // Handle cross-device patterns
-        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead)
         {
             // CPU writes data that GPU will later read
             cpu_sequential_write(data, n);
             return;
         }
 
-        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+        if (pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
         {
             // GPU writes data that CPU will later read
             gpu_initialize(data, n, gpu_config);
@@ -202,7 +204,7 @@ namespace
 
     static bench::data_t run_cpu_access_phase(bench::data_t *data,
                                               size_t n,
-                                              AccessPattern pattern,
+                                              LegacyAccessPattern pattern,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
                                               double *access_time_us)
@@ -212,7 +214,7 @@ namespace
             throw std::runtime_error("run_cpu_access_phase received null access_time_us pointer");
         }
 
-        if (pattern == AccessPattern::SequentialWrite)
+        if (pattern == LegacyAccessPattern::SequentialWrite)
         {
             double a0 = now_us();
 
@@ -224,7 +226,7 @@ namespace
             return checksum;
         }
 
-        if (pattern == AccessPattern::SequentialRead)
+        if (pattern == LegacyAccessPattern::SequentialRead)
         {
             if (touch_mode == TouchMode::Cold)
             {
@@ -241,7 +243,7 @@ namespace
             return checksum;
         }
 
-        if (pattern == AccessPattern::RandomRead)
+        if (pattern == LegacyAccessPattern::RandomRead)
         {
             if (touch_mode == TouchMode::Cold)
             {
@@ -261,7 +263,7 @@ namespace
             return checksum;
         }
 
-        if (pattern == AccessPattern::RandomWrite)
+        if (pattern == LegacyAccessPattern::RandomWrite)
         {
             std::vector<bench::index_t> indices =
                 make_random_indices(n, random_seed);
@@ -281,7 +283,7 @@ namespace
 
     static void prepare_gpu_read_input_if_needed(bench::data_t *data,
                                                  size_t n,
-                                                 AccessPattern pattern,
+                                                 LegacyAccessPattern pattern,
                                                  TouchMode touch_mode,
                                                  const GPULaunchConfig &gpu_config)
     {
@@ -290,8 +292,8 @@ namespace
             return;
         }
 
-        if (pattern == AccessPattern::SequentialRead ||
-            pattern == AccessPattern::RandomRead)
+        if (pattern == LegacyAccessPattern::SequentialRead ||
+            pattern == LegacyAccessPattern::RandomRead)
         {
             gpu_initialize(data, n, gpu_config);
         }
@@ -299,7 +301,7 @@ namespace
 
     static bench::data_t run_gpu_access_phase(bench::data_t *data,
                                               size_t n,
-                                              AccessPattern pattern,
+                                              LegacyAccessPattern pattern,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
                                               const GPULaunchConfig &gpu_config,
@@ -314,15 +316,17 @@ namespace
 
         std::vector<bench::index_t> indices;
 
-        if (pattern == AccessPattern::RandomRead ||
-            pattern == AccessPattern::RandomWrite)
+        if (pattern == LegacyAccessPattern::RandomRead ||
+            pattern == LegacyAccessPattern::RandomWrite)
         {
             indices = make_random_indices(n, random_seed);
         }
 
         const std::vector<bench::index_t> *indices_ptr =
-            (pattern == AccessPattern::RandomRead ||
-             pattern == AccessPattern::RandomWrite) ? &indices : nullptr;
+            (pattern == LegacyAccessPattern::RandomRead ||
+             pattern == LegacyAccessPattern::RandomWrite)
+                ? &indices
+                : nullptr;
 
         return gpu_run_access(
             data,
@@ -336,20 +340,20 @@ namespace
     static bench::data_t run_access_phase(bench::data_t *data,
                                           size_t n,
                                           AccessDevice device,
-                                          AccessPattern pattern,
+                                          LegacyAccessPattern pattern,
                                           TouchMode touch_mode,
                                           uint64_t random_seed,
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us)
     {
         // Handle cross-device patterns
-        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead)
         {
             // CPU already wrote in warm_memory, GPU now reads
             return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
         }
 
-        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+        if (pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
         {
             // GPU already wrote in warm_memory, CPU now reads
             double a0 = now_us();
@@ -438,12 +442,14 @@ namespace
 
     static void print_experiment_case(const ExperimentCase &exp)
     {
+        LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
+
         std::cout << "  "
                   << allocator_to_string(exp.allocator) << ","
-                  << device_to_string(exp.device) << ","
-                  << pattern_to_string(exp.pattern) << ","
-                  << touch_mode_to_string(exp.touch_mode) << ","
-                  << managed_policy_to_string(exp.managed_policy) << ","
+                  << device_to_string(access_device_for_case(exp)) << ","
+                  << pattern_to_string(legacy_pattern) << ","
+                  << touch_mode_to_string(touch_mode_for_case(exp)) << ","
+                  << managed_policy_to_string(managed_policy_for_case(exp)) << ","
                   << size_label(exp.size_bytes) << ","
                   << "seed=" << exp.random_seed
                   << "\n";
@@ -494,7 +500,7 @@ namespace
         try
         {
             TransferResult result = run_explicit_transfer_benchmark(
-                exp.pattern,
+                legacy_pattern_for_case(exp),
                 size.n_bytes);
 
             row.alloc_time_us = result.alloc_time_us;
@@ -517,7 +523,12 @@ namespace
 
 BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 {
-    if (is_transfer_pattern(exp.pattern))
+    LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
+    AccessDevice device = access_device_for_case(exp);
+    TouchMode touch_mode = touch_mode_for_case(exp);
+    ManagedPolicy managed_policy = managed_policy_for_case(exp);
+
+    if (is_transfer_pattern(legacy_pattern))
     {
         return run_transfer_one(exp, repetition, warmup);
     }
@@ -548,10 +559,10 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 
         auto *data = static_cast<bench::data_t *>(raw_ptr);
 
-        GPULaunchConfig gpu_config = make_optional_gpu_config(exp.device);
+        GPULaunchConfig gpu_config = make_optional_gpu_config(device);
 
         /* OPT: WARM ITERS */
-        warm_memory(data, size.n_elements, exp.device, exp.touch_mode, gpu_config, exp.pattern);
+        warm_memory(data, size.n_elements, device, touch_mode, gpu_config, legacy_pattern);
 
         /* PREFETCHING (only with cudaMallocManaged) */
         if (exp.allocator == MemAllocator::CudaMallocManaged)
@@ -559,16 +570,16 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
             row.prefetch_time_us = prefetch_managed_memory(
                 data,
                 size.n_bytes,
-                exp.managed_policy);
+                managed_policy);
         }
 
         /* ACCESS: cpu/gpu read/write seq/random */
         row.checksum = run_access_phase(
             data,
             size.n_elements,
-            exp.device,
-            exp.pattern,
-            exp.touch_mode,
+            device,
+            legacy_pattern,
+            touch_mode,
             exp.random_seed,
             gpu_config,
             &row.access_time_us);

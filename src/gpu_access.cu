@@ -165,7 +165,7 @@ bench::data_t gpu_read_cpu_written(bench::data_t* data,
     return gpu_run_access(
         data,
         n,
-        AccessPattern::SequentialRead,  // Reuse the read kernel
+        LegacyAccessPattern::SequentialRead,  // Reuse the read kernel
         nullptr,                        // No random indices needed
         config,
         access_time_us);
@@ -173,7 +173,7 @@ bench::data_t gpu_read_cpu_written(bench::data_t* data,
 
 bench::data_t gpu_run_access(bench::data_t *data,
                              size_t n,
-                             AccessPattern pattern,
+                             LegacyAccessPattern pattern,
                              const std::vector<bench::index_t> *indices_host,
                              const GPULaunchConfig &config,
                              double *access_time_us)
@@ -191,8 +191,8 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     bench::index_t *indices_dev = nullptr;
 
-    if (pattern == AccessPattern::RandomRead ||
-        pattern == AccessPattern::RandomWrite)
+    if (pattern == LegacyAccessPattern::RandomRead ||
+        pattern == LegacyAccessPattern::RandomWrite)
     {
         if (indices_host == nullptr)
         {
@@ -219,21 +219,21 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     CUDA_CHECK(cudaEventRecord(start));
 
-    if (pattern == AccessPattern::SequentialWrite)
+    if (pattern == LegacyAccessPattern::SequentialWrite)
     {
         gpu_sequential_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
             n,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::SequentialRead)
+    else if (pattern == LegacyAccessPattern::SequentialRead)
     {
         gpu_sequential_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
             n,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::RandomRead)
+    else if (pattern == LegacyAccessPattern::RandomRead)
     {
         gpu_random_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
@@ -241,7 +241,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
             n,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::RandomWrite)
+    else if (pattern == LegacyAccessPattern::RandomWrite)
     {
         gpu_random_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
