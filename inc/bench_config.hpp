@@ -48,12 +48,16 @@ struct BenchmarkConfig
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 
     std::vector<size_t> sizes = {
-        4ull * bench::KiB,
-        64ull * bench::KiB,
-        1ull * bench::MiB,
-        16ull * bench::MiB,
+        //4ull * bench::KiB,
+        //64ull * bench::KiB,
+        //1ull * bench::MiB,
+        4ull * bench::MiB,
+        12ull * bench::MiB,
         256ull * bench::MiB,
-        1ull * bench::GiB};
+        512ull * bench::MiB,
+        1ull * bench::GiB,
+        10ull * bench::GiB,    
+    };
 
     std::vector<MemAllocator> allocators = {
         MemAllocator::Malloc,
