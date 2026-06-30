@@ -25,7 +25,6 @@ WARMUP="${WARMUP:-5}"
 REPETITIONS="${REPETITIONS:-10}"
 RANDOM_SEED="${RANDOM_SEED:-12345}"
 DRY_RUN="${DRY_RUN:-0}"
-ARCH="${ARCH:-spark}"
 VERBOSE="${VERBOSE:-0}"
 
 # ------------------------------------------------------------
@@ -63,7 +62,7 @@ echo "Warmup:           ${WARMUP}"
 echo "Repetitions:      ${REPETITIONS}"
 echo "Random seed:      ${RANDOM_SEED}"
 echo "Dry run:          ${DRY_RUN}"
-echo "ARCH:         ${ARCH}"
+echo "Element type:     bench::data_t (uint64_t)"
 echo
 echo "Allocator:        ${ALLOCATOR}"
 echo "Device:           ${DEVICE}"
@@ -102,7 +101,6 @@ BENCH_CMD=(
     --repetitions "${REPETITIONS}"
     --random-seed "${RANDOM_SEED}"
     --output "${CSV_FILE}"
-    --arch "${ARCH}"
 )
 
 if [[ "${DRY_RUN}" == "1" ]]; then
@@ -129,7 +127,9 @@ fi
     echo "repetitions=${REPETITIONS}"
     echo "random_seed=${RANDOM_SEED}"
     echo "dry_run=${DRY_RUN}"
-    echo "ARCH=${ARCH}"
+    echo "element_type=bench::data_t"
+    echo "element_type_cpp=uint64_t"
+
     echo
     echo "allocator=${ALLOCATOR}"
     echo "device=${DEVICE}"
@@ -260,6 +260,14 @@ if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
         --touch-mode warm \
         --size 1GiB \
         | tee "${RUN_DIR}/plot_allocator_random_read_stdout.log" || true
+
+    python3 "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/allocator_comparison" \
+        --pattern random_write \
+        --touch-mode warm \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_allocator_random_write_stdout.log" || true
 fi
 
 echo "============================================================"

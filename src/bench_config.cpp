@@ -69,11 +69,6 @@ std::vector<size_t> default_sizes()
         1ull * bench::GiB};
 }
 
-std::vector<DataType> default_data_types()
-{
-    return {DataType::Int64};
-}
-
 std::vector<MemAllocator> default_allocators()
 {
     return {
@@ -97,6 +92,7 @@ std::vector<AccessPattern> default_patterns()
         AccessPattern::SequentialWrite,
         AccessPattern::SequentialRead,
         AccessPattern::RandomRead,
+        AccessPattern::RandomWrite,
         AccessPattern::TransferH2D,
         AccessPattern::TransferD2H,
         AccessPattern::TransferRoundTrip,
@@ -180,40 +176,6 @@ MemAllocator parse_allocator(const std::string &value)
         ". Valid values: malloc, cudaMalloc, cudaMallocManaged, cudaHostAlloc, mallocPlusCudaHostRegistered");
 }
 
-DataType parse_data_type(const std::string &value)
-{
-    std::string v = to_lower(trim(value));
-
-    if (v == "float32" || v == "float" || v == "f32")
-    {
-        return DataType::Float32;
-    }
-
-    if (v == "float64" || v == "double" || v == "f64")
-    {
-        return DataType::Float64;
-    }
-
-    if (v == "int32" || v == "int" || v == "i32")
-    {
-        return DataType::Int32;
-    }
-
-    if (v == "int64" || v == "long" || v == "i64")
-    {
-        return DataType::Int64;
-    }
-
-    if (v == "int16" || v == "short" || v == "i16")
-    {
-        return DataType::Int16;
-    }
-
-    throw std::runtime_error(
-        "Invalid data type: " + value +
-        ". Valid values: float32, float64, int32, int64, int16");
-}
-
 AccessDevice parse_access_device(const std::string &value)
 {
     std::string v = to_lower(trim(value));
@@ -258,6 +220,12 @@ AccessPattern parse_access_pattern(const std::string &value)
         return AccessPattern::RandomRead;
     }
 
+    if (v == "random_write" ||
+        v == "rand_write")
+    {
+        return AccessPattern::RandomWrite;
+    }
+
     if (v == "transfer_h2d" ||
         v == "h2d" ||
         v == "host_to_device")
@@ -294,7 +262,7 @@ AccessPattern parse_access_pattern(const std::string &value)
 
     throw std::runtime_error(
         "Invalid access pattern: " + value +
-        ". Valid values: sequential_write, sequential_read, random_read, "
+        ". Valid values: sequential_write, sequential_read, random_read, random_write, "
         "transfer_h2d, transfer_d2h, transfer_roundtrip");
 }
 
@@ -452,29 +420,6 @@ std::vector<MemAllocator> parse_allocator_list(const std::string &value)
     return result;
 }
 
-std::vector<DataType> parse_data_type_list(const std::string &value)
-{
-    if (is_all_token(value))
-    {
-        return {
-            DataType::Float32,
-            DataType::Float64,
-            DataType::Int32,
-            DataType::Int64,
-            DataType::Int16};
-    }
-
-    std::vector<std::string> items = split_csv_list(value);
-    std::vector<DataType> result;
-
-    for (const std::string &item : items)
-    {
-        result.push_back(parse_data_type(item));
-    }
-
-    return result;
-}
-
 std::vector<AccessDevice> parse_device_list(const std::string &value)
 {
     if (is_all_token(value))
@@ -627,17 +572,18 @@ void print_help(const char *program_name)
         << "        sequential_write\n"
         << "        sequential_read\n"
         << "        random_read\n"
+        << "        random_write\n"
         << "        transfer_h2d\n"
         << "        transfer_d2h\n"
         << "        transfer_roundtrip\n"
         << "        cross_device_cpu_write_gpu_read\n"
         << "        cross_device_gpu_write_cpu_read\n"
         << "      Aliases:\n"
-        << "        write, read, random, h2d, d2h, roundtrip, cw_gr, gw_cr\n"
+        << "        write, read, random, rand_write, h2d, d2h, roundtrip, cw_gr, gw_cr\n"
         << "      Examples:\n"
         << "        --pattern all\n"
         << "        --pattern sequential_write\n"
-        << "        --pattern sequential_read,random_read\n"
+        << "        --pattern sequential_read,random_read,random_write\n"
         << "        --pattern transfer_h2d,transfer_d2h,transfer_roundtrip\n"
         << "\n"
         << "  --touch <all|list>\n"
@@ -782,30 +728,6 @@ void validate_config(const BenchmarkConfig &config)
     }
 }
 
-ArchitectureType parse_architecture(const std::string &value)
-{
-    std::string v = to_lower(trim(value));
-
-    if (v == "spark")
-    {
-        return ArchitectureType::Spark;
-    }
-
-    if (v == "discrete" || v == "disc")
-    {
-        return ArchitectureType::Discrete;
-    }
-
-    if (v == "gracehoper" || v == "gh" || v == "grace_hopper")
-    {
-        return ArchitectureType::GraceHopper;
-    }
-
-    throw std::runtime_error(
-        "Invalid architecture: " + value +
-        ". Valid values: spark, discrete, gh");
-}
-
 /**
  * @brief Parse command-line arguments into a BenchmarkConfig struct.
  *
@@ -835,10 +757,6 @@ BenchmarkConfig parse_args(int argc, char **argv)
         else if (arg == "--dry-run")
         {
             config.dry_run = true;
-        }
-        else if (arg == "--arch")
-        {
-            config.arch = parse_architecture(require_value(arg));
         }
         else if (arg == "--output")
         {
@@ -879,10 +797,6 @@ BenchmarkConfig parse_args(int argc, char **argv)
         else if (arg == "--size")
         {
             config.sizes = parse_size_list(require_value(arg));
-        }
-        else if (arg == "--data-type")
-        {
-            config.data_types = parse_data_type_list(require_value(arg));
         }
         else if (arg == "--verbose")
         {
@@ -927,60 +841,54 @@ static bool is_valid_cross_device_combination(AccessPattern pattern, AccessDevic
  */
 static void generate_single_device_cases(const BenchmarkConfig& config, std::vector<ExperimentCase>& cases)
 {
-    ArchitectureType arch = config.arch;
-
-    for (DataType data_type : config.data_types)
+    for (MemAllocator allocator : config.allocators)
     {
-        for (MemAllocator allocator : config.allocators)
+        for (AccessDevice device : config.devices)
         {
-            for (AccessDevice device : config.devices)
+            for (AccessPattern pattern : config.patterns)
             {
-                // Validate allocator+device combination
-                if (!is_valid_combination(allocator, device, arch))
+                if (!is_valid_combination(allocator, device))
                     continue;
 
-                for (AccessPattern pattern : config.patterns)
+                // Skip cross-device patterns (they have their own generator)
+                if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead || pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+                    continue;
+
+                for (TouchMode touch_mode : config.touch_modes)
                 {
-                    // Skip cross-device patterns (they have their own generator)
-                    if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead || pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+                    if (!is_valid_touch_pattern(pattern, touch_mode))
                         continue;
 
-                    for (TouchMode touch_mode : config.touch_modes)
+                    for (ManagedPolicy managed_policy : config.managed_policies)
                     {
-                        if (!is_valid_touch_pattern(pattern, touch_mode))
+                        if (!is_valid_managed_policy(allocator, device, managed_policy, pattern))
                             continue;
 
-                        for (ManagedPolicy managed_policy : config.managed_policies)
+                        // Handle prefetch + warm touch rule:
+                        // If warm touch AND has prefetch policy, only use NoPrefetch
+                        if (touch_mode == TouchMode::Warm &&
+                            (managed_policy == ManagedPolicy::PrefetchToCPU ||
+                             managed_policy == ManagedPolicy::PrefetchToGPU))
                         {
-                            if (!is_valid_managed_policy(allocator, device, managed_policy, pattern))
+                            continue;  // Skip prefetch with warm touch -> the data was already touched!
+                        }
+
+                        bool transfer = is_transfer_pattern(pattern);
+                        if (transfer)
+                        {
+                            // Transfers (copies) only with: cudaMalloc, GPU, warm, not_applicable -> not useful cases with the Spark
+                            if (allocator != MemAllocator::CudaMalloc ||
+                                device != AccessDevice::GPU ||
+                                touch_mode != TouchMode::Warm ||
+                                managed_policy != ManagedPolicy::NotApplicable)
                                 continue;
+                        }
 
-                            // Handle prefetch + warm touch rule:
-                            // If warm touch AND has prefetch policy, only use NoPrefetch
-                            if (touch_mode == TouchMode::Warm &&
-                                (managed_policy == ManagedPolicy::PrefetchToCPU ||
-                                 managed_policy == ManagedPolicy::PrefetchToGPU))
-                            {
-                                continue;  // Skip prefetch with warm touch -> the data was already touched!
-                            }
-
-                            bool transfer = is_transfer_pattern(pattern);
-                            if (transfer)
-                            {
-                                // Transfers (copies) only with: cudaMalloc, GPU, warm, not_applicable -> not useful cases with the Spark
-                                if (allocator != MemAllocator::CudaMalloc ||
-                                    device != AccessDevice::GPU ||
-                                    touch_mode != TouchMode::Warm ||
-                                    managed_policy != ManagedPolicy::NotApplicable)
-                                    continue;
-                            }
-
-                            for (size_t size : config.sizes)
-                            {
-                                cases.push_back({allocator, device, pattern,
-                                               touch_mode, managed_policy,
-                                               data_type, size, config.random_seed});
-                            }
+                        for (size_t size : config.sizes)
+                        {
+                            cases.push_back({allocator, device, pattern,
+                                           touch_mode, managed_policy,
+                                           size, config.random_seed});
                         }
                     }
                 }
@@ -990,46 +898,42 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
 }
 
 /**
- * @brief Generate cross-device (CPU↔GPU) experiment cases
+ * @brief Generate producer-consumer (CPU↔GPU) experiment cases
  *
  * @param config
  * @param cases
  */
-static void generate_cross_device_cases(
+static void generate_producer_consumer_cases(
     const BenchmarkConfig& config,
     std::vector<ExperimentCase>& cases)
 {
-    ArchitectureType arch = config.arch;
-    std::vector<AccessPattern> cross_patterns = {AccessPattern::CrossDevice_CPUWrite_GPURead,AccessPattern::CrossDevice_GPUWrite_CPURead};
-
-    for (DataType data_type : config.data_types)
+    for (MemAllocator allocator : config.allocators)
     {
-        for (MemAllocator allocator : config.allocators)
+        // Cross-device requires unified memory (skip CudaMalloc)
+        if (allocator == MemAllocator::CudaMalloc)
+            continue;
+
+        for (AccessPattern pattern : config.patterns)
         {
-            // Cross-device requires unified memory (skip CudaMalloc)
-            if (allocator == MemAllocator::CudaMalloc)
+            if (!is_cross_device_pattern(pattern))
                 continue;
 
-            for (AccessPattern pattern : cross_patterns)
+            for (AccessDevice device : config.devices)
             {
-                for (AccessDevice device : config.devices)
-                {
-                    // Cross-device: pattern determines valid device
-                    if (!is_valid_cross_device_combination(pattern, device))
-                        continue;
+                // Cross-device: pattern determines valid device
+                if (!is_valid_cross_device_combination(pattern, device))
+                    continue;
 
-                    // Cross-device is always warm and no prefetch
-                    for (size_t size : config.sizes)
-                    {
-                        cases.push_back({allocator,
-                                        device,
-                                        pattern,
-                                        TouchMode::Warm,
-                                        ManagedPolicy::NotApplicable,
-                                        data_type,
-                                        size,
-                                        config.random_seed});
-                    }
+                // Cross-device is always warm and no prefetch
+                for (size_t size : config.sizes)
+                {
+                    cases.push_back({allocator,
+                                    device,
+                                    pattern,
+                                    TouchMode::Warm,
+                                    ManagedPolicy::NotApplicable,
+                                    size,
+                                    config.random_seed});
                 }
             }
         }
@@ -1037,7 +941,7 @@ static void generate_cross_device_cases(
 }
 
 /**
- * @brief Main experiment generator: orchestrates both single and cross-device cases.
+ * @brief Main experiment generator: orchestrates both single and producer/consumer cases.
  *
  * @param config
  * @return std::vector<ExperimentCase>
@@ -1049,8 +953,8 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig& con
     // Generate single-device cases (CPU or GPU read/write)
     generate_single_device_cases(config, cases);
 
-    // Generate cross-device cases (CPU↔GPU)
-    generate_cross_device_cases(config, cases);
+    // Generate producer-consumer cases (CPU↔GPU/GPU↔CPU)
+    generate_producer_consumer_cases(config, cases);
 
     if (cases.empty())
     {

@@ -28,7 +28,6 @@ struct ExperimentCase
     AccessPattern pattern;
     TouchMode touch_mode;
     ManagedPolicy managed_policy;
-    DataType data_type;
     size_t size_bytes;
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 };
@@ -39,7 +38,6 @@ std::vector<AccessDevice> default_devices();
 std::vector<AccessPattern> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
-std::vector<DataType> default_data_types();
 
 struct BenchmarkConfig
 {
@@ -50,17 +48,15 @@ struct BenchmarkConfig
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 
     std::vector<size_t> sizes = {
-        4ull * bench::KiB,
-        64ull * bench::KiB,
-        1ull * bench::MiB,
-        16ull * bench::MiB,
+        //4ull * bench::KiB,
+        //64ull * bench::KiB,
+        //1ull * bench::MiB,
+        4ull * bench::MiB,
+        12ull * bench::MiB,
         256ull * bench::MiB,
-        1ull * bench::GiB};
-
-    std::vector<DataType> data_types = {
-        DataType::Int64        // default, backward compatible with current uint64_t
-        // DataType::Float32, // add if needed (future exps)
-        // DataType::Float64,
+        512ull * bench::MiB,
+        1ull * bench::GiB,
+        10ull * bench::GiB,    
     };
 
     std::vector<MemAllocator> allocators = {
@@ -77,7 +73,8 @@ struct BenchmarkConfig
     std::vector<AccessPattern> patterns = {
         AccessPattern::SequentialWrite,
         AccessPattern::SequentialRead,
-        AccessPattern::RandomRead};
+        AccessPattern::RandomRead,
+        AccessPattern::RandomWrite};
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,
@@ -91,8 +88,6 @@ struct BenchmarkConfig
 
     bool dry_run = false;
     bool verbose = false;
-
-    ArchitectureType arch = ArchitectureType::Spark;  // Default to Spark
 };
 
 /**
@@ -133,8 +128,6 @@ AccessPattern parse_access_pattern(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
-ArchitectureType parse_architecture(const std::string &value);
-DataType parse_data_type(const std::string &value);
 
 // List parsers
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
@@ -143,5 +136,4 @@ std::vector<AccessPattern> parse_pattern_list(const std::string &value);
 std::vector<TouchMode> parse_touch_list(const std::string &value);
 std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
 std::vector<size_t> parse_size_list(const std::string &value);
-std::vector<DataType> parse_data_type_list(const std::string &value);
 std::vector<std::string> split_csv_list(const std::string &value);
