@@ -60,14 +60,18 @@ std::vector<size_t> default_sizes();
 std::vector<MemAllocator> default_allocators();
 std::vector<AccessDevice> default_devices();
 std::vector<ExperimentMode> default_modes();
+std::vector<AccessPattern> default_access_patterns();
+std::vector<AccessOp> default_access_ops();
+std::vector<CopyDirection> default_copy_directions();
 std::vector<LegacyAccessPattern> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
 
 struct BenchmarkConfig
 {
-    int warmup = 5;
-    int reps = 10;
+    // The default config runs the exp 4 times
+    int warmup = 1; // the first is a warmup to initialize the system (discarded)
+    int reps = 3; // and the rest are the real measurements
     std::string output_csv = "results.csv";
 
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
@@ -77,16 +81,16 @@ struct BenchmarkConfig
         ExperimentMode::ProducerConsumer,
         ExperimentMode::ExplicitCopy};
 
-    std::vector<size_t> sizes = {
+    std::vector<size_t> sizes = { // default size is 512 MiB
         // 4ull * bench::KiB,
         // 64ull * bench::KiB,
         // 1ull * bench::MiB,
-        4ull * bench::MiB,
-        12ull * bench::MiB,
-        256ull * bench::MiB,
+        //4ull * bench::MiB,
+        //12ull * bench::MiB,
+        //256ull * bench::MiB,
         512ull * bench::MiB,
-        1ull * bench::GiB,
-        10ull * bench::GiB,
+        //1ull * bench::GiB,
+        // 10ull * bench::GiB,
     };
 
     std::vector<MemAllocator> allocators = {
@@ -99,6 +103,30 @@ struct BenchmarkConfig
     std::vector<AccessDevice> devices = {
         AccessDevice::CPU,
         AccessDevice::GPU};
+
+    std::vector<AccessDevice> producers = {
+        AccessDevice::CPU,
+        AccessDevice::GPU};
+
+    std::vector<AccessDevice> consumers = {
+        AccessDevice::CPU,
+        AccessDevice::GPU};
+
+    std::vector<AccessPattern> access_patterns = {
+        AccessPattern::Sequential,
+        AccessPattern::Random};
+    bool access_pattern_filter_set = false;
+
+    std::vector<AccessOp> access_ops = {
+        AccessOp::Read,
+        AccessOp::Write};
+    bool access_op_filter_set = false;
+
+    std::vector<CopyDirection> copy_directions = {
+        CopyDirection::H2D,
+        CopyDirection::D2H,
+        CopyDirection::RoundTrip};
+    bool copy_direction_filter_set = false;
 
     std::vector<LegacyAccessPattern> patterns = {
         LegacyAccessPattern::SequentialWrite,
@@ -154,6 +182,9 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
 
 // Single-value parsers
 ExperimentMode parse_experiment_mode(const std::string &value);
+AccessPattern parse_clean_access_pattern(const std::string &value);
+AccessOp parse_access_op(const std::string &value);
+CopyDirection parse_copy_direction(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 LegacyAccessPattern parse_access_pattern(const std::string &value); //temp parser
@@ -163,6 +194,9 @@ size_t parse_size_bytes(const std::string &value);
 
 // List parsers
 std::vector<ExperimentMode> parse_mode_list(const std::string &value);
+std::vector<AccessPattern> parse_clean_access_pattern_list(const std::string &value);
+std::vector<AccessOp> parse_access_op_list(const std::string &value);
+std::vector<CopyDirection> parse_copy_direction_list(const std::string &value);
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
 std::vector<AccessDevice> parse_device_list(const std::string &value);
 std::vector<LegacyAccessPattern> parse_pattern_list(const std::string &value); // temp parser

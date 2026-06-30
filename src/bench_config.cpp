@@ -94,6 +94,28 @@ std::vector<ExperimentMode> default_modes()
         ExperimentMode::ExplicitCopy};
 }
 
+std::vector<AccessPattern> default_access_patterns()
+{
+    return {
+        AccessPattern::Sequential,
+        AccessPattern::Random};
+}
+
+std::vector<AccessOp> default_access_ops()
+{
+    return {
+        AccessOp::Read,
+        AccessOp::Write};
+}
+
+std::vector<CopyDirection> default_copy_directions()
+{
+    return {
+        CopyDirection::H2D,
+        CopyDirection::D2H,
+        CopyDirection::RoundTrip};
+}
+
 std::vector<LegacyAccessPattern> default_patterns()
 {
     return {
@@ -182,6 +204,68 @@ ExperimentMode parse_experiment_mode(const std::string &value)
     throw std::runtime_error(
         "Invalid experiment mode: " + value +
         ". Valid values: single_device, producer_consumer, explicit_copy, all");
+}
+
+AccessPattern parse_clean_access_pattern(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "sequential" || v == "seq")
+    {
+        return AccessPattern::Sequential;
+    }
+
+    if (v == "random" || v == "rand")
+    {
+        return AccessPattern::Random;
+    }
+
+    throw std::runtime_error(
+        "Invalid access pattern: " + value +
+        ". Valid values: sequential, random");
+}
+
+AccessOp parse_access_op(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "read")
+    {
+        return AccessOp::Read;
+    }
+
+    if (v == "write")
+    {
+        return AccessOp::Write;
+    }
+
+    throw std::runtime_error(
+        "Invalid access operation: " + value +
+        ". Valid values: read, write");
+}
+
+CopyDirection parse_copy_direction(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "h2d" || v == "host_to_device")
+    {
+        return CopyDirection::H2D;
+    }
+
+    if (v == "d2h" || v == "device_to_host")
+    {
+        return CopyDirection::D2H;
+    }
+
+    if (v == "roundtrip" || v == "round_trip" || v == "h2d_d2h")
+    {
+        return CopyDirection::RoundTrip;
+    }
+
+    throw std::runtime_error(
+        "Invalid copy direction: " + value +
+        ". Valid values: h2d, d2h, roundtrip");
 }
 
 MemAllocator parse_allocator(const std::string &value)
@@ -464,6 +548,57 @@ std::vector<ExperimentMode> parse_mode_list(const std::string &value)
     return result;
 }
 
+std::vector<AccessPattern> parse_clean_access_pattern_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_access_patterns();
+    }
+
+    std::vector<AccessPattern> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_clean_access_pattern(item));
+    }
+
+    return result;
+}
+
+std::vector<AccessOp> parse_access_op_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_access_ops();
+    }
+
+    std::vector<AccessOp> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_access_op(item));
+    }
+
+    return result;
+}
+
+std::vector<CopyDirection> parse_copy_direction_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_copy_directions();
+    }
+
+    std::vector<CopyDirection> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_copy_direction(item));
+    }
+
+    return result;
+}
+
 std::vector<MemAllocator> parse_allocator_list(const std::string &value)
 {
     if (is_all_token(value))
@@ -639,8 +774,36 @@ void print_help(const char *program_name)
         << "        --device cpu\n"
         << "        --device cpu,gpu\n"
         << "\n"
+        << "  --access-pattern <all|list>\n"
+        << "      Single-device access order. Also filters producer-consumer consumer access. Valid values:\n"
+        << "        sequential\n"
+        << "        random\n"
+        << "      Examples:\n"
+        << "        --access-pattern sequential\n"
+        << "        --access-pattern sequential,random\n"
+        << "\n"
+        << "  --access-op <all|list>\n"
+        << "      Single-device operation. Valid values:\n"
+        << "        read\n"
+        << "        write\n"
+        << "      Examples:\n"
+        << "        --access-op write\n"
+        << "        --access-op read,write\n"
+        << "\n"
+        << "  --producer <all|list>\n"
+        << "      Producer device filter for producer-consumer mode. Valid values: cpu, gpu.\n"
+        << "\n"
+        << "  --consumer <all|list>\n"
+        << "      Consumer device filter for producer-consumer mode. Valid values: cpu, gpu.\n"
+        << "\n"
+        << "  --copy-direction <all|list>\n"
+        << "      Copy direction filter for explicit-copy mode. Valid values:\n"
+        << "        h2d\n"
+        << "        d2h\n"
+        << "        roundtrip\n"
+        << "\n"
         << "  --pattern <all|list>\n"
-        << "      Valid values:\n"
+        << "      Legacy compatibility filter. Valid values:\n"
         << "        sequential_write\n"
         << "        sequential_read\n"
         << "        random_read\n"
@@ -699,19 +862,19 @@ void print_help(const char *program_name)
         << "\n"
         << "Examples:\n"
         << "  Full campaign across all experiment modes:\n"
-        << "    " << program_name << " --mode all --allocator all --device all --touch all --managed-policy all --size all --warmup 5 --repetitions 30 --output results/spark_cuda_memory_bench.csv\n"
+        << "    " << program_name << " --mode all --allocator all --device all --access-pattern all --access-op all --touch all --managed-policy all --size all --warmup 5 --repetitions 30 --output results/spark_cuda_memory_bench.csv\n"
         << "\n"
         << "  Default producer-consumer campaign:\n"
         << "    " << program_name << " --mode producer_consumer --size 256MiB,1GiB --repetitions 10 --output results/producer_consumer.csv\n"
         << "\n"
         << "  Focused managed-memory GPU write experiment:\n"
-        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --pattern sequential_write --touch cold,warm --managed-policy no_prefetch,prefetch_to_gpu --size 256MiB,1GiB --repetitions 10 --output results/managed_gpu_write.csv\n"
+        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --access-pattern sequential --access-op write --touch cold,warm --managed-policy no_prefetch,prefetch_to_gpu --size 256MiB,1GiB --repetitions 10 --output results/managed_gpu_write.csv\n"
         << "\n"
         << "  Explicit transfer baseline:\n"
-        << "    " << program_name << " --mode explicit_copy --size 256MiB,1GiB --repetitions 30 --output results/transfer_baseline.csv\n"
+        << "    " << program_name << " --mode explicit_copy --copy-direction h2d,d2h,roundtrip --size 256MiB,1GiB --repetitions 30 --output results/transfer_baseline.csv\n"
         << "\n"
         << "  Preview a campaign without executing it:\n"
-        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --pattern sequential_write --touch cold,warm --managed-policy all --size 1GiB --dry-run\n"
+        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --access-pattern sequential --access-op write --touch cold,warm --managed-policy all --size 1GiB --dry-run\n"
         << "\n";
 }
 
@@ -758,6 +921,31 @@ void validate_config(const BenchmarkConfig &config)
     if (config.devices.empty())
     {
         throw std::runtime_error("at least one access device is required");
+    }
+
+    if (config.producers.empty())
+    {
+        throw std::runtime_error("at least one producer device is required");
+    }
+
+    if (config.consumers.empty())
+    {
+        throw std::runtime_error("at least one consumer device is required");
+    }
+
+    if (config.access_patterns.empty())
+    {
+        throw std::runtime_error("at least one access pattern is required");
+    }
+
+    if (config.access_ops.empty())
+    {
+        throw std::runtime_error("at least one access operation is required");
+    }
+
+    if (config.copy_directions.empty())
+    {
+        throw std::runtime_error("at least one copy direction is required");
     }
 
     if (config.patterns.empty())
@@ -833,6 +1021,29 @@ BenchmarkConfig parse_args(int argc, char **argv)
         {
             config.devices = parse_device_list(require_value(arg));
         }
+        else if (arg == "--access-pattern")
+        {
+            config.access_patterns = parse_clean_access_pattern_list(require_value(arg));
+            config.access_pattern_filter_set = true;
+        }
+        else if (arg == "--access-op")
+        {
+            config.access_ops = parse_access_op_list(require_value(arg));
+            config.access_op_filter_set = true;
+        }
+        else if (arg == "--producer")
+        {
+            config.producers = parse_device_list(require_value(arg));
+        }
+        else if (arg == "--consumer")
+        {
+            config.consumers = parse_device_list(require_value(arg));
+        }
+        else if (arg == "--copy-direction")
+        {
+            config.copy_directions = parse_copy_direction_list(require_value(arg));
+            config.copy_direction_filter_set = true;
+        }
         else if (arg == "--pattern")
         {
             config.patterns = parse_pattern_list(require_value(arg));
@@ -885,6 +1096,12 @@ static bool is_valid_cross_device_combination(LegacyAccessPattern pattern, Acces
     return false;
 }
 
+static LegacyAccessPattern legacy_pattern_from_access(AccessPattern pattern, AccessOp op);
+static bool contains_device(const std::vector<AccessDevice>& values, AccessDevice value);
+static bool contains_access_pattern(const std::vector<AccessPattern>& values, AccessPattern value);
+static bool contains_access_op(const std::vector<AccessOp>& values, AccessOp value);
+static bool contains_copy_direction(const std::vector<CopyDirection>& values, CopyDirection value);
+
 static bool mode_enabled(const BenchmarkConfig& config, ExperimentMode mode)
 {
     return std::find(config.modes.begin(), config.modes.end(), mode) != config.modes.end();
@@ -897,11 +1114,17 @@ static std::vector<LegacyAccessPattern> single_device_patterns_for_config(const 
         return config.patterns;
     }
 
-    return {
-        LegacyAccessPattern::SequentialWrite,
-        LegacyAccessPattern::SequentialRead,
-        LegacyAccessPattern::RandomRead,
-        LegacyAccessPattern::RandomWrite};
+    std::vector<LegacyAccessPattern> patterns;
+
+    for (AccessPattern pattern : config.access_patterns)
+    {
+        for (AccessOp op : config.access_ops)
+        {
+            patterns.push_back(legacy_pattern_from_access(pattern, op));
+        }
+    }
+
+    return patterns;
 }
 
 static std::vector<LegacyAccessPattern> producer_consumer_patterns_for_config(const BenchmarkConfig& config)
@@ -911,9 +1134,26 @@ static std::vector<LegacyAccessPattern> producer_consumer_patterns_for_config(co
         return config.patterns;
     }
 
-    return {
-        LegacyAccessPattern::CrossDevice_CPUWrite_GPURead,
-        LegacyAccessPattern::CrossDevice_GPUWrite_CPURead};
+    std::vector<LegacyAccessPattern> patterns;
+
+    if (!contains_access_pattern(config.access_patterns, AccessPattern::Sequential))
+    {
+        return patterns;
+    }
+
+    if (contains_device(config.producers, AccessDevice::CPU) &&
+        contains_device(config.consumers, AccessDevice::GPU))
+    {
+        patterns.push_back(LegacyAccessPattern::CrossDevice_CPUWrite_GPURead);
+    }
+
+    if (contains_device(config.producers, AccessDevice::GPU) &&
+        contains_device(config.consumers, AccessDevice::CPU))
+    {
+        patterns.push_back(LegacyAccessPattern::CrossDevice_GPUWrite_CPURead);
+    }
+
+    return patterns;
 }
 
 static std::vector<LegacyAccessPattern> explicit_copy_patterns_for_config(const BenchmarkConfig& config)
@@ -923,10 +1163,25 @@ static std::vector<LegacyAccessPattern> explicit_copy_patterns_for_config(const 
         return config.patterns;
     }
 
-    return {
-        LegacyAccessPattern::TransferH2D,
-        LegacyAccessPattern::TransferD2H,
-        LegacyAccessPattern::TransferRoundTrip};
+    std::vector<LegacyAccessPattern> patterns;
+
+    for (CopyDirection direction : config.copy_directions)
+    {
+        if (direction == CopyDirection::H2D)
+        {
+            patterns.push_back(LegacyAccessPattern::TransferH2D);
+        }
+        else if (direction == CopyDirection::D2H)
+        {
+            patterns.push_back(LegacyAccessPattern::TransferD2H);
+        }
+        else if (direction == CopyDirection::RoundTrip)
+        {
+            patterns.push_back(LegacyAccessPattern::TransferRoundTrip);
+        }
+    }
+
+    return patterns;
 }
 
 static bool is_legacy_single_device_pattern(LegacyAccessPattern pattern)
@@ -1006,6 +1261,77 @@ static ProducerConsumerSpec producer_consumer_spec_from_legacy(LegacyAccessPatte
     throw std::runtime_error("Legacy pattern is not a producer-consumer pattern");
 }
 
+static LegacyAccessPattern legacy_pattern_from_access(AccessPattern pattern, AccessOp op)
+{
+    if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
+    {
+        return LegacyAccessPattern::SequentialWrite;
+    }
+
+    if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
+    {
+        return LegacyAccessPattern::SequentialRead;
+    }
+
+    if (pattern == AccessPattern::Random && op == AccessOp::Write)
+    {
+        return LegacyAccessPattern::RandomWrite;
+    }
+
+    if (pattern == AccessPattern::Random && op == AccessOp::Read)
+    {
+        return LegacyAccessPattern::RandomRead;
+    }
+
+    throw std::runtime_error("Cannot convert access pattern/op to legacy pattern");
+}
+
+static bool contains_device(const std::vector<AccessDevice>& values, AccessDevice value)
+{
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+static bool contains_access_pattern(const std::vector<AccessPattern>& values, AccessPattern value)
+{
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+static bool contains_access_op(const std::vector<AccessOp>& values, AccessOp value)
+{
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+static bool contains_copy_direction(const std::vector<CopyDirection>& values, CopyDirection value)
+{
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+static bool legacy_single_device_pattern_allowed_by_clean_filters(
+    const BenchmarkConfig& config,
+    LegacyAccessPattern pattern)
+{
+    return contains_access_pattern(config.access_patterns, access_pattern_from_legacy(pattern)) &&
+           contains_access_op(config.access_ops, access_op_from_legacy(pattern));
+}
+
+static bool producer_consumer_pattern_allowed_by_filters(
+    const BenchmarkConfig& config,
+    LegacyAccessPattern pattern)
+{
+    ProducerConsumerSpec spec = producer_consumer_spec_from_legacy(pattern);
+
+    return contains_device(config.producers, spec.producer) &&
+           contains_device(config.consumers, spec.consumer) &&
+           contains_access_pattern(config.access_patterns, spec.consumer_pattern);
+}
+
+static bool copy_direction_allowed_by_filters(
+    const BenchmarkConfig& config,
+    CopyDirection direction)
+{
+    return contains_copy_direction(config.copy_directions, direction);
+}
+
 /**
  * @brief Generate single-device (CPU or GPU) experiment cases.
  *
@@ -1023,6 +1349,9 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
             for (LegacyAccessPattern pattern : patterns)
             {
                 if (!is_legacy_single_device_pattern(pattern))
+                    continue;
+
+                if (!legacy_single_device_pattern_allowed_by_clean_filters(config, pattern))
                     continue;
 
                 if (!is_valid_combination(allocator, device))
@@ -1095,6 +1424,9 @@ static void generate_producer_consumer_cases(
             if (!is_cross_device_pattern(pattern))
                 continue;
 
+            if (!producer_consumer_pattern_allowed_by_filters(config, pattern))
+                continue;
+
             for (AccessDevice device : config.devices)
             {
                 // Cross-device: pattern determines valid device
@@ -1133,6 +1465,9 @@ static void generate_explicit_copy_baseline_cases(
     for (LegacyAccessPattern pattern : patterns)
     {
         if (!is_transfer_pattern(pattern))
+            continue;
+
+        if (!copy_direction_allowed_by_filters(config, copy_direction_from_legacy(pattern)))
             continue;
 
         for (size_t size : config.sizes)
