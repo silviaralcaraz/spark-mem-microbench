@@ -92,6 +92,7 @@ std::vector<AccessPattern> default_patterns()
         AccessPattern::SequentialWrite,
         AccessPattern::SequentialRead,
         AccessPattern::RandomRead,
+        AccessPattern::RandomWrite,
         AccessPattern::TransferH2D,
         AccessPattern::TransferD2H,
         AccessPattern::TransferRoundTrip,
@@ -219,6 +220,12 @@ AccessPattern parse_access_pattern(const std::string &value)
         return AccessPattern::RandomRead;
     }
 
+    if (v == "random_write" ||
+        v == "rand_write")
+    {
+        return AccessPattern::RandomWrite;
+    }
+
     if (v == "transfer_h2d" ||
         v == "h2d" ||
         v == "host_to_device")
@@ -255,7 +262,7 @@ AccessPattern parse_access_pattern(const std::string &value)
 
     throw std::runtime_error(
         "Invalid access pattern: " + value +
-        ". Valid values: sequential_write, sequential_read, random_read, "
+        ". Valid values: sequential_write, sequential_read, random_read, random_write, "
         "transfer_h2d, transfer_d2h, transfer_roundtrip");
 }
 
@@ -565,17 +572,18 @@ void print_help(const char *program_name)
         << "        sequential_write\n"
         << "        sequential_read\n"
         << "        random_read\n"
+        << "        random_write\n"
         << "        transfer_h2d\n"
         << "        transfer_d2h\n"
         << "        transfer_roundtrip\n"
         << "        cross_device_cpu_write_gpu_read\n"
         << "        cross_device_gpu_write_cpu_read\n"
         << "      Aliases:\n"
-        << "        write, read, random, h2d, d2h, roundtrip, cw_gr, gw_cr\n"
+        << "        write, read, random, rand_write, h2d, d2h, roundtrip, cw_gr, gw_cr\n"
         << "      Examples:\n"
         << "        --pattern all\n"
         << "        --pattern sequential_write\n"
-        << "        --pattern sequential_read,random_read\n"
+        << "        --pattern sequential_read,random_read,random_write\n"
         << "        --pattern transfer_h2d,transfer_d2h,transfer_roundtrip\n"
         << "\n"
         << "  --touch <all|list>\n"
@@ -839,6 +847,9 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
         {
             for (AccessPattern pattern : config.patterns)
             {
+                if (!is_valid_combination(allocator, device))
+                    continue;
+
                 // Skip cross-device patterns (they have their own generator)
                 if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead || pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
                     continue;
@@ -887,25 +898,26 @@ static void generate_single_device_cases(const BenchmarkConfig& config, std::vec
 }
 
 /**
- * @brief Generate cross-device (CPU↔GPU) experiment cases
+ * @brief Generate producer-consumer (CPU↔GPU) experiment cases
  *
  * @param config
  * @param cases
  */
-static void generate_cross_device_cases(
+static void generate_producer_consumer_cases(
     const BenchmarkConfig& config,
     std::vector<ExperimentCase>& cases)
 {
-    std::vector<AccessPattern> cross_patterns = {AccessPattern::CrossDevice_CPUWrite_GPURead,AccessPattern::CrossDevice_GPUWrite_CPURead};
-
     for (MemAllocator allocator : config.allocators)
     {
         // Cross-device requires unified memory (skip CudaMalloc)
         if (allocator == MemAllocator::CudaMalloc)
             continue;
 
-        for (AccessPattern pattern : cross_patterns)
+        for (AccessPattern pattern : config.patterns)
         {
+            if (!is_cross_device_pattern(pattern))
+                continue;
+
             for (AccessDevice device : config.devices)
             {
                 // Cross-device: pattern determines valid device
@@ -929,7 +941,7 @@ static void generate_cross_device_cases(
 }
 
 /**
- * @brief Main experiment generator: orchestrates both single and cross-device cases.
+ * @brief Main experiment generator: orchestrates both single and producer/consumer cases.
  *
  * @param config
  * @return std::vector<ExperimentCase>
@@ -941,8 +953,8 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig& con
     // Generate single-device cases (CPU or GPU read/write)
     generate_single_device_cases(config, cases);
 
-    // Generate cross-device cases (CPU↔GPU)
-    generate_cross_device_cases(config, cases);
+    // Generate producer-consumer cases (CPU↔GPU/GPU↔CPU)
+    generate_producer_consumer_cases(config, cases);
 
     if (cases.empty())
     {

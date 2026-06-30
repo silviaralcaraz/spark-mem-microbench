@@ -90,6 +90,7 @@ if [[ "${PLOT_ALL_TIMES}" == "1" ]]; then
         sequential_write
         sequential_read
         random_read
+        random_write
         transfer_h2d
         transfer_d2h
         transfer_roundtrip
@@ -128,7 +129,7 @@ if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
 fi
 
 if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
-    for PATTERN in sequential_read sequential_write random_read; do
+    for PATTERN in sequential_read sequential_write random_read random_write; do
         "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
             --input "${CSV_FILE}" \
             --output-dir "${RUN_DIR}/plots/allocator_comparison" \

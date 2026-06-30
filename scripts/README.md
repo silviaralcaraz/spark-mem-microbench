@@ -90,11 +90,13 @@ Valid options:
 - **PATTERN**: `  all
   sequential_write
   sequential_read
-  random_read`
+  random_read
+  random_write`
   - Aliases supported by the binary may include:
     `write
     read
-    random`
+    random
+    rand_write`
 - **TOUCH**:
 `
   all
@@ -128,7 +130,7 @@ allocator and access device. For example:
 `
   - Accepted suffixes: `K, KiB, M, MiB, G, GiB`
 
-The benchmark uses one fixed element type: `bench::data_t` (`uint64_t`). The launcher records this in `metadata.txt` for experiment provenance.
+The benchmark uses one fixed element type: `bench::data_t` (`uint64_t`). The launcher records this in `metadata.txt` for experiment provenance. Random writes use a deterministic shuffled permutation and write each element exactly once, avoiding collisions and atomic-write effects.
 
 
 #### Invalid combinations
@@ -184,7 +186,7 @@ The benchmark binary skips invalid combinations automatically:
 
         ALLOCATOR=cudaMalloc \
         DEVICE=gpu \
-        PATTERN=sequential_read,sequential_write,random_read \
+        PATTERN=sequential_read,sequential_write,random_read,random_write \
         TOUCH=warm \
         SIZE=256MiB,1GiB \
         WARMUP=5 \
@@ -197,7 +199,7 @@ The benchmark binary skips invalid combinations automatically:
 
         ALLOCATOR=malloc,cudaMallocManaged \
         DEVICE=cpu \
-        PATTERN=sequential_read,sequential_write,random_read \
+        PATTERN=sequential_read,sequential_write,random_read,random_write \
         TOUCH=warm \
         SIZE=256MiB,1GiB \
         WARMUP=5 \
@@ -245,7 +247,7 @@ The benchmark binary skips invalid combinations automatically:
 
   The random seed is included in the grouping to avoid silently mixing different
   random-access permutations. This is the safest default when analyzing
-  random_read experiments.
+  random_read and random_write experiments.
 
   The summary includes median, mean, and coefficient of variation for:
 

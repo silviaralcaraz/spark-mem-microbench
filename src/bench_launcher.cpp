@@ -261,6 +261,21 @@ namespace
             return checksum;
         }
 
+        if (pattern == AccessPattern::RandomWrite)
+        {
+            std::vector<bench::index_t> indices =
+                make_random_indices(n, random_seed);
+
+            double a0 = now_us();
+
+            bench::data_t checksum = cpu_random_write(data, indices);
+
+            double a1 = now_us();
+            *access_time_us = a1 - a0;
+
+            return checksum;
+        }
+
         throw std::runtime_error("Unsupported CPU access pattern");
     }
 
@@ -299,13 +314,15 @@ namespace
 
         std::vector<bench::index_t> indices;
 
-        if (pattern == AccessPattern::RandomRead)
+        if (pattern == AccessPattern::RandomRead ||
+            pattern == AccessPattern::RandomWrite)
         {
             indices = make_random_indices(n, random_seed);
         }
 
         const std::vector<bench::index_t> *indices_ptr =
-            pattern == AccessPattern::RandomRead ? &indices : nullptr;
+            (pattern == AccessPattern::RandomRead ||
+             pattern == AccessPattern::RandomWrite) ? &indices : nullptr;
 
         return gpu_run_access(
             data,

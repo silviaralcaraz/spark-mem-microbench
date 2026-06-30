@@ -260,6 +260,14 @@ if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
         --touch-mode warm \
         --size 1GiB \
         | tee "${RUN_DIR}/plot_allocator_random_read_stdout.log" || true
+
+    python3 "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+        --input "${CSV_FILE}" \
+        --output-dir "${RUN_DIR}/plots/allocator_comparison" \
+        --pattern random_write \
+        --touch-mode warm \
+        --size 1GiB \
+        | tee "${RUN_DIR}/plot_allocator_random_write_stdout.log" || true
 fi
 
 echo "============================================================"

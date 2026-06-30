@@ -69,7 +69,8 @@ struct BenchmarkConfig
     std::vector<AccessPattern> patterns = {
         AccessPattern::SequentialWrite,
         AccessPattern::SequentialRead,
-        AccessPattern::RandomRead};
+        AccessPattern::RandomRead,
+        AccessPattern::RandomWrite};
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,

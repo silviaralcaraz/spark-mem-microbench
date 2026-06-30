@@ -36,6 +36,7 @@ enum class AccessPattern
     SequentialWrite,
     SequentialRead,
     RandomRead,
+    RandomWrite,
     TransferH2D,
     TransferD2H,
     TransferRoundTrip,

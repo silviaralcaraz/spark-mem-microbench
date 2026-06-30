@@ -42,6 +42,8 @@ std::string pattern_to_string(AccessPattern pattern)
         return "sequential_read";
     case AccessPattern::RandomRead:
         return "random_read";
+    case AccessPattern::RandomWrite:
+        return "random_write";
     case AccessPattern::TransferH2D:
         return "copy_h2d";
     case AccessPattern::TransferD2H:
@@ -113,7 +115,8 @@ std::string size_label(size_t bytes)
 
 bool is_valid_combination(MemAllocator allocator, AccessDevice device)
 {
-    // cudaMalloc can only be accessed by GPU in DGX Spark
+    // CudaMalloc is only valid with GPU device, even in the DGX Spark,
+    // when trying to access the mem from the CPU, it will fail with an invalid pointer error
     if (allocator == MemAllocator::CudaMalloc && device == AccessDevice::CPU)
     {
         return false;
@@ -129,18 +132,13 @@ bool is_valid_managed_policy(MemAllocator allocator,
 {
     if (allocator != MemAllocator::CudaMallocManaged)
     {
-        return policy == ManagedPolicy::NotApplicable;
+        return policy == ManagedPolicy::NoPrefetch;
     }
 
     if (access_pattern == AccessPattern::CrossDevice_CPUWrite_GPURead ||
         access_pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
     {
         return policy == ManagedPolicy::NotApplicable;
-    }
-
-    if (policy == ManagedPolicy::NotApplicable)
-    {
-        return false;
     }
 
     if (policy == ManagedPolicy::NoPrefetch)
@@ -165,7 +163,7 @@ bool is_valid_touch_pattern(AccessPattern pattern, TouchMode touch_mode)
 {
     if (touch_mode == TouchMode::Cold &&
         (pattern == AccessPattern::SequentialRead ||
-         pattern == AccessPattern::RandomRead))
+         pattern == AccessPattern::RandomRead)) // Reads are always warm (data must be written first)
     {
         return false;
     }

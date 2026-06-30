@@ -6,7 +6,7 @@ Microbenchmarks for studying the memory system of the NVIDIA DGX Spark Box.
 - Multiple allocators: `malloc`, `cudaMalloc`, `cudaMallocManaged`, `cudaHostAlloc (default -> emulates cudaMallocHost)`, `malloc` + `cudaHostRegistered`
 - Multiple access patterns:
     - Sequential read/write
-    - Random read
+    - Random read/write. Random writes use a deterministic shuffled permutation and write each element exactly once.
     - Cross-device access patterns (CPU↔GPU transfers)
     - Explicit transfers (H2D, D2H, roundtrip)
 - Single benchmark element type: `bench::data_t` (`uint64_t`)

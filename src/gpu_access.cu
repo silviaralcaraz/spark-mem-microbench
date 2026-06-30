@@ -99,6 +99,33 @@ __global__ void gpu_random_read_kernel(const bench::data_t *data,
               static_cast<unsigned long long>(local));
 }
 
+/**
+ * @brief Random permutation write kernel.
+ *
+ * Each element is written exactly once through a shuffled index vector. This
+ * measures irregular store traffic without collision or atomic-write effects.
+ */
+__global__ void gpu_random_write_kernel(bench::data_t *data,
+                                        const bench::index_t *indices,
+                                        size_t n,
+                                        bench::data_t *checksum)
+{
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    bench::data_t local = 0;
+
+    for (size_t i = tid; i < n; i += stride)
+    {
+        bench::index_t idx = indices[i];
+        data[idx] = static_cast<bench::data_t>(idx) + 1;
+        local += data[idx];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
 GPULaunchConfig make_gpu_launch_config()
 {
     GPULaunchConfig config;
@@ -164,12 +191,13 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     bench::index_t *indices_dev = nullptr;
 
-    if (pattern == AccessPattern::RandomRead)
+    if (pattern == AccessPattern::RandomRead ||
+        pattern == AccessPattern::RandomWrite)
     {
         if (indices_host == nullptr)
         {
             CUDA_CHECK(cudaFree(checksum_dev));
-            throw std::runtime_error("RandomRead requires indices_host");
+            throw std::runtime_error("Random access requires indices_host");
         }
 
         CUDA_CHECK(cudaMalloc(&indices_dev,
@@ -208,6 +236,14 @@ bench::data_t gpu_run_access(bench::data_t *data,
     else if (pattern == AccessPattern::RandomRead)
     {
         gpu_random_read_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            indices_dev,
+            n,
+            checksum_dev);
+    }
+    else if (pattern == AccessPattern::RandomWrite)
+    {
+        gpu_random_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
             indices_dev,
             n,
