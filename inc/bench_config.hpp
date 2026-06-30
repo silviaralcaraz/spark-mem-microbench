@@ -59,6 +59,7 @@ struct ExperimentCase
 std::vector<size_t> default_sizes();
 std::vector<MemAllocator> default_allocators();
 std::vector<AccessDevice> default_devices();
+std::vector<ExperimentMode> default_modes();
 std::vector<LegacyAccessPattern> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
@@ -70,6 +71,11 @@ struct BenchmarkConfig
     std::string output_csv = "results.csv";
 
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
+
+    std::vector<ExperimentMode> modes = {
+        ExperimentMode::SingleDevice,
+        ExperimentMode::ProducerConsumer,
+        ExperimentMode::ExplicitCopy};
 
     std::vector<size_t> sizes = {
         // 4ull * bench::KiB,
@@ -99,6 +105,7 @@ struct BenchmarkConfig
         LegacyAccessPattern::SequentialRead,
         LegacyAccessPattern::RandomRead,
         LegacyAccessPattern::RandomWrite};
+    bool pattern_filter_set = false;
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,
@@ -146,6 +153,7 @@ void validate_config(const BenchmarkConfig &config);
 std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &config);
 
 // Single-value parsers
+ExperimentMode parse_experiment_mode(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 LegacyAccessPattern parse_access_pattern(const std::string &value); //temp parser
@@ -154,6 +162,7 @@ ManagedPolicy parse_managed_policy(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
 
 // List parsers
+std::vector<ExperimentMode> parse_mode_list(const std::string &value);
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
 std::vector<AccessDevice> parse_device_list(const std::string &value);
 std::vector<LegacyAccessPattern> parse_pattern_list(const std::string &value); // temp parser

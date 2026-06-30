@@ -86,6 +86,14 @@ std::vector<AccessDevice> default_devices()
         AccessDevice::GPU};
 }
 
+std::vector<ExperimentMode> default_modes()
+{
+    return {
+        ExperimentMode::SingleDevice,
+        ExperimentMode::ProducerConsumer,
+        ExperimentMode::ExplicitCopy};
+}
+
 std::vector<LegacyAccessPattern> default_patterns()
 {
     return {
@@ -138,6 +146,42 @@ std::vector<std::string> split_csv_list(const std::string &value)
     }
 
     return result;
+}
+
+ExperimentMode parse_experiment_mode(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "single_device" ||
+        v == "single" ||
+        v == "singledevice")
+    {
+        return ExperimentMode::SingleDevice;
+    }
+
+    if (v == "producer_consumer" ||
+        v == "producer-consumer" ||
+        v == "producerconsumer" ||
+        v == "pc" ||
+        v == "cross_device" ||
+        v == "cross-device" ||
+        v == "crossdevice")
+    {
+        return ExperimentMode::ProducerConsumer;
+    }
+
+    if (v == "explicit_copy" ||
+        v == "explicit-copy" ||
+        v == "explicitcopy" ||
+        v == "copy" ||
+        v == "transfer")
+    {
+        return ExperimentMode::ExplicitCopy;
+    }
+
+    throw std::runtime_error(
+        "Invalid experiment mode: " + value +
+        ". Valid values: single_device, producer_consumer, explicit_copy, all");
 }
 
 MemAllocator parse_allocator(const std::string &value)
@@ -403,6 +447,23 @@ size_t parse_size_bytes(const std::string &value)
 
 // List parsers
 
+std::vector<ExperimentMode> parse_mode_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return default_modes();
+    }
+
+    std::vector<ExperimentMode> result;
+
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_experiment_mode(item));
+    }
+
+    return result;
+}
+
 std::vector<MemAllocator> parse_allocator_list(const std::string &value)
 {
     if (is_all_token(value))
@@ -546,6 +607,17 @@ void print_help(const char *program_name)
         << "  Each option accepts one value, a comma-separated list, or 'all'.\n"
         << "  Do not use spaces inside comma-separated lists.\n"
         << "\n"
+        << "  --mode <all|list>\n"
+        << "      Select experiment families. Valid values:\n"
+        << "        single_device\n"
+        << "        producer_consumer\n"
+        << "        explicit_copy\n"
+        << "      Examples:\n"
+        << "        --mode single_device\n"
+        << "        --mode producer_consumer\n"
+        << "        --mode explicit_copy\n"
+        << "        --mode all\n"
+        << "\n"
         << "  --allocator <all|list>\n"
         << "      Valid values:\n"
         << "        malloc\n"
@@ -617,59 +689,29 @@ void print_help(const char *program_name)
         << "        --size 256MiB,1GiB\n"
         << "\n"
         << "Invalid combinations are skipped automatically:\n"
-        << "  - malloc + GPU access\n"
         << "  - cudaMalloc + CPU access\n"
         << "  - non-managed allocators + managed prefetch policies\n"
         << "  - cold sequential_read and cold random_read\n"
-        << "  - cross-device patterns require unified memory (cudaMallocManaged, cudaHostAlloc, malloc+register)\n"
-        << "  - cross-device patterns only work with warm touch mode\n"
+        << "  - producer-consumer patterns skip cudaMalloc but keep malloc valid on DGX Spark\n"
+        << "  - producer-consumer patterns only work with warm touch mode\n"
         << "  - transfer patterns are generated only as explicit-copy baselines:\n"
         << "      cudaMalloc + GPU + warm + not_applicable\n"
         << "\n"
         << "Examples:\n"
-        << "  Full default campaign:\n"
-        << "    " << program_name << " \\\n"
-        << "      --allocator all \\\n"
-        << "      --device all \\\n"
-        << "      --pattern all \\\n"
-        << "      --touch all \\\n"
-        << "      --managed-policy all \\\n"
-        << "      --size all \\\n"
-        << "      --warmup 5 \\\n"
-        << "      --repetitions 30 \\\n"
-        << "      --output results/spark_cuda_memory_bench.csv\n"
+        << "  Full campaign across all experiment modes:\n"
+        << "    " << program_name << " --mode all --allocator all --device all --touch all --managed-policy all --size all --warmup 5 --repetitions 30 --output results/spark_cuda_memory_bench.csv\n"
+        << "\n"
+        << "  Default producer-consumer campaign:\n"
+        << "    " << program_name << " --mode producer_consumer --size 256MiB,1GiB --repetitions 10 --output results/producer_consumer.csv\n"
         << "\n"
         << "  Focused managed-memory GPU write experiment:\n"
-        << "    " << program_name << " \\\n"
-        << "      --allocator cudaMallocManaged \\\n"
-        << "      --device gpu \\\n"
-        << "      --pattern sequential_write \\\n"
-        << "      --touch cold,warm \\\n"
-        << "      --managed-policy no_prefetch,prefetch_to_gpu \\\n"
-        << "      --size 256MiB,1GiB \\\n"
-        << "      --repetitions 10 \\\n"
-        << "      --output results/managed_gpu_write.csv\n"
+        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --pattern sequential_write --touch cold,warm --managed-policy no_prefetch,prefetch_to_gpu --size 256MiB,1GiB --repetitions 10 --output results/managed_gpu_write.csv\n"
         << "\n"
         << "  Explicit transfer baseline:\n"
-        << "    " << program_name << " \\\n"
-        << "      --allocator cudaMalloc \\\n"
-        << "      --device gpu \\\n"
-        << "      --pattern transfer_h2d,transfer_d2h,transfer_roundtrip \\\n"
-        << "      --touch warm \\\n"
-        << "      --managed-policy not_applicable \\\n"
-        << "      --size 256MiB,1GiB \\\n"
-        << "      --repetitions 30 \\\n"
-        << "      --output results/transfer_baseline.csv\n"
+        << "    " << program_name << " --mode explicit_copy --size 256MiB,1GiB --repetitions 30 --output results/transfer_baseline.csv\n"
         << "\n"
         << "  Preview a campaign without executing it:\n"
-        << "    " << program_name << " \\\n"
-        << "      --allocator cudaMallocManaged \\\n"
-        << "      --device gpu \\\n"
-        << "      --pattern sequential_write \\\n"
-        << "      --touch cold,warm \\\n"
-        << "      --managed-policy all \\\n"
-        << "      --size 1GiB \\\n"
-        << "      --dry-run\n"
+        << "    " << program_name << " --mode single_device --allocator cudaMallocManaged --device gpu --pattern sequential_write --touch cold,warm --managed-policy all --size 1GiB --dry-run\n"
         << "\n";
 }
 
@@ -701,6 +743,11 @@ void validate_config(const BenchmarkConfig &config)
         {
             throw std::runtime_error("all buffer sizes must be >= sizeof(bench::data_t)");
         }
+    }
+
+    if (config.modes.empty())
+    {
+        throw std::runtime_error("at least one experiment mode is required");
     }
 
     if (config.allocators.empty())
@@ -774,6 +821,10 @@ BenchmarkConfig parse_args(int argc, char **argv)
         {
             config.random_seed = std::stoull(require_value(arg));
         }
+        else if (arg == "--mode")
+        {
+            config.modes = parse_mode_list(require_value(arg));
+        }
         else if (arg == "--allocator")
         {
             config.allocators = parse_allocator_list(require_value(arg));
@@ -785,6 +836,7 @@ BenchmarkConfig parse_args(int argc, char **argv)
         else if (arg == "--pattern")
         {
             config.patterns = parse_pattern_list(require_value(arg));
+            config.pattern_filter_set = true;
         }
         else if (arg == "--touch")
         {
@@ -831,6 +883,50 @@ static bool is_valid_cross_device_combination(LegacyAccessPattern pattern, Acces
         return device == AccessDevice::CPU;  // CPU reads
 
     return false;
+}
+
+static bool mode_enabled(const BenchmarkConfig& config, ExperimentMode mode)
+{
+    return std::find(config.modes.begin(), config.modes.end(), mode) != config.modes.end();
+}
+
+static std::vector<LegacyAccessPattern> single_device_patterns_for_config(const BenchmarkConfig& config)
+{
+    if (config.pattern_filter_set)
+    {
+        return config.patterns;
+    }
+
+    return {
+        LegacyAccessPattern::SequentialWrite,
+        LegacyAccessPattern::SequentialRead,
+        LegacyAccessPattern::RandomRead,
+        LegacyAccessPattern::RandomWrite};
+}
+
+static std::vector<LegacyAccessPattern> producer_consumer_patterns_for_config(const BenchmarkConfig& config)
+{
+    if (config.pattern_filter_set)
+    {
+        return config.patterns;
+    }
+
+    return {
+        LegacyAccessPattern::CrossDevice_CPUWrite_GPURead,
+        LegacyAccessPattern::CrossDevice_GPUWrite_CPURead};
+}
+
+static std::vector<LegacyAccessPattern> explicit_copy_patterns_for_config(const BenchmarkConfig& config)
+{
+    if (config.pattern_filter_set)
+    {
+        return config.patterns;
+    }
+
+    return {
+        LegacyAccessPattern::TransferH2D,
+        LegacyAccessPattern::TransferD2H,
+        LegacyAccessPattern::TransferRoundTrip};
 }
 
 static bool is_legacy_single_device_pattern(LegacyAccessPattern pattern)
@@ -918,11 +1014,13 @@ static ProducerConsumerSpec producer_consumer_spec_from_legacy(LegacyAccessPatte
  */
 static void generate_single_device_cases(const BenchmarkConfig& config, std::vector<ExperimentCase>& cases)
 {
+    const std::vector<LegacyAccessPattern> patterns = single_device_patterns_for_config(config);
+
     for (MemAllocator allocator : config.allocators)
     {
         for (AccessDevice device : config.devices)
         {
-            for (LegacyAccessPattern pattern : config.patterns)
+            for (LegacyAccessPattern pattern : patterns)
             {
                 if (!is_legacy_single_device_pattern(pattern))
                     continue;
@@ -990,7 +1088,9 @@ static void generate_producer_consumer_cases(
             continue;
         }
 
-        for (LegacyAccessPattern pattern : config.patterns)
+        const std::vector<LegacyAccessPattern> patterns = producer_consumer_patterns_for_config(config);
+
+        for (LegacyAccessPattern pattern : patterns)
         {
             if (!is_cross_device_pattern(pattern))
                 continue;
@@ -1028,7 +1128,9 @@ static void generate_explicit_copy_baseline_cases(
     const BenchmarkConfig& config,
     std::vector<ExperimentCase>& cases)
 {
-    for (LegacyAccessPattern pattern : config.patterns)
+    const std::vector<LegacyAccessPattern> patterns = explicit_copy_patterns_for_config(config);
+
+    for (LegacyAccessPattern pattern : patterns)
     {
         if (!is_transfer_pattern(pattern))
             continue;
@@ -1057,14 +1159,23 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig& con
 {
     std::vector<ExperimentCase> cases;
 
-    // Generate single-device cases (CPU or GPU read/write)
-    generate_single_device_cases(config, cases);
+    if (mode_enabled(config, ExperimentMode::SingleDevice))
+    {
+        // Generate single-device cases (CPU or GPU read/write)
+        generate_single_device_cases(config, cases);
+    }
 
-    // Generate producer-consumer cases (CPU↔GPU/GPU↔CPU)
-    generate_producer_consumer_cases(config, cases);
+    if (mode_enabled(config, ExperimentMode::ProducerConsumer))
+    {
+        // Generate producer-consumer cases (CPU↔GPU/GPU↔CPU)
+        generate_producer_consumer_cases(config, cases);
+    }
 
-    // Generate explicit-copy baseline cases (H2D/D2H/roundtrip)
-    generate_explicit_copy_baseline_cases(config, cases);
+    if (mode_enabled(config, ExperimentMode::ExplicitCopy))
+    {
+        // Generate explicit-copy baseline cases (H2D/D2H/roundtrip)
+        generate_explicit_copy_baseline_cases(config, cases);
+    }
 
     if (cases.empty())
     {
