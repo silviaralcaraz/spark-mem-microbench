@@ -4,7 +4,8 @@
 
 void write_csv_header(std::ofstream &out)
 {
-    out << "allocator,"
+    out << "experiment_mode,"
+        << "allocator,"
         << "access_device,"
         << "access_pattern,"
         << "touch_mode,"
@@ -32,7 +33,8 @@ void write_csv_header(std::ofstream &out)
 
 void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
 {
-    out << row.allocator << ","
+    out << row.experiment_mode << ","
+        << row.allocator << ","
         << row.access_device << ","
         << row.access_pattern << ","
         << row.touch_mode << ","

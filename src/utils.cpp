@@ -1,5 +1,20 @@
 #include "utils.hpp"
 
+std::string experiment_mode_to_string(ExperimentMode mode)
+{
+    switch (mode)
+    {
+    case ExperimentMode::SingleDevice:
+        return "single_device";
+    case ExperimentMode::ProducerConsumer:
+        return "producer_consumer";
+    case ExperimentMode::ExplicitCopy:
+        return "explicit_copy";
+    }
+
+    return "unknown";
+}
+
 std::string allocator_to_string(MemAllocator kind)
 {
     switch (kind)

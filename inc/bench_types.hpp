@@ -126,6 +126,7 @@ transfer_roundtrip:
 ////////////////////////////////////////////////////////////////////////////////
 struct BenchmarkRow
 {
+    std::string experiment_mode;
     std::string allocator;
     std::string access_device;
     std::string access_pattern;

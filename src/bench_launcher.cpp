@@ -39,6 +39,7 @@ namespace
 
         LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
 
+        row.experiment_mode = experiment_mode_to_string(exp.mode);
         row.allocator = allocator_to_string(exp.allocator);
         row.access_device = device_to_string(access_device_for_case(exp));
         row.access_pattern = pattern_to_string(legacy_pattern);
