@@ -32,8 +32,8 @@ def main():
     parser.add_argument("--input", required=True, help="Input benchmark CSV")
     parser.add_argument("--output-dir", default="results/plots/cross_device",
                         help="Output directory for plots")
-    parser.add_argument("--sizes", nargs="+", default=["256MiB", "1GiB", "2GiB", "4GiB", "8GiB"],
-                        help="Sizes to include")
+    parser.add_argument("--sizes", nargs="+", default=None,
+                        help="Optional size labels to include")
     parser.add_argument("--mode", choices=["all", "producer_consumer"],
                         default="all", help="Experiment mode to plot")
     
@@ -44,10 +44,10 @@ def main():
     df = filter_producer_consumer_rows(df, args.mode)
 
     # Direction is still represented by the legacy access_pattern label.
-    cross_device = df[
-        df["access_pattern"].isin(CROSS_DEVICE_PATTERNS)
-        & df["size_label"].isin(args.sizes)
-    ]
+    cross_device = df[df["access_pattern"].isin(CROSS_DEVICE_PATTERNS)].copy()
+
+    if args.sizes is not None:
+        cross_device = cross_device[cross_device["size_label"].isin(args.sizes)]
     
     if cross_device.empty:
         print("No cross-device pattern rows found.")
