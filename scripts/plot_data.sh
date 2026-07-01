@@ -105,7 +105,7 @@ case "${MODE}" in
         TIME_PATTERNS=(sequential_write sequential_read random_read random_write)
         ;;
     explicit_copy)
-        TIME_PATTERNS=(transfer_h2d transfer_d2h transfer_roundtrip)
+        TIME_PATTERNS=(copy_h2d copy_d2h copy_roundtrip)
         ;;
     all)
         TIME_PATTERNS=(
@@ -113,9 +113,9 @@ case "${MODE}" in
             sequential_read
             random_read
             random_write
-            transfer_h2d
-            transfer_d2h
-            transfer_roundtrip
+            copy_h2d
+            copy_d2h
+            copy_roundtrip
         )
         ;;
     producer_consumer)
@@ -148,7 +148,7 @@ if [[ "${PLOT_ALL_TIMES}" == "1" ]]; then
     done
 else
     if [[ "${MODE}" == "explicit_copy" ]]; then
-        DEFAULT_PATTERN="transfer_h2d"
+        DEFAULT_PATTERN="copy_h2d"
     else
         DEFAULT_PATTERN="sequential_write"
     fi
