@@ -120,7 +120,12 @@ def main() -> None:
         + df["free_time_us"]
     )
 
-    group_cols = [
+    group_cols = []
+
+    if "experiment_mode" in df.columns:
+        group_cols.append("experiment_mode")
+
+    group_cols.extend([
         "allocator",
         "access_device",
         "access_pattern",
@@ -128,7 +133,7 @@ def main() -> None:
         "managed_policy",
         "size_label",
         "size_order",
-    ]
+    ])
 
     if "random_seed" in df.columns and not args.ignore_seed:
         group_cols.append("random_seed")
@@ -163,16 +168,7 @@ def main() -> None:
             bandwidth_cv_percent=("bandwidth_gb_s", cv_percent),
         )
         .reset_index()
-        .sort_values(
-            [
-                "allocator",
-                "access_device",
-                "access_pattern",
-                "touch_mode",
-                "managed_policy",
-                "size_order",
-            ]
-        )
+        .sort_values(group_cols)
     )
 
     summary = summary.drop(columns=["size_order"])
