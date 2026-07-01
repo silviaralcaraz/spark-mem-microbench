@@ -21,6 +21,7 @@ REPETITIONS="${REPETITIONS:-10}"
 RANDOM_SEED="${RANDOM_SEED:-12345}"
 DRY_RUN="${DRY_RUN:-0}"
 VERBOSE="${VERBOSE:-0}"
+LARGE_ONLY="${LARGE_ONLY:-1}"
 
 # ------------------------------------------------------------
 # Experiment dimensions
@@ -74,6 +75,7 @@ echo "Warmup:           ${WARMUP}"
 echo "Repetitions:      ${REPETITIONS}"
 echo "Random seed:      ${RANDOM_SEED}"
 echo "Dry run:          ${DRY_RUN}"
+echo "Large-only plots: ${LARGE_ONLY}"
 echo "Element type:     bench::data_t (uint64_t)"
 echo
 echo "Mode:             ${MODE}"
@@ -171,6 +173,44 @@ if [[ "${VERBOSE}" == "1" ]]; then
     BENCH_CMD+=(--verbose)
 fi
 
+LARGE_ONLY_ARGS=()
+if [[ "${LARGE_ONLY}" == "1" ]]; then
+    LARGE_ONLY_ARGS+=(--large-only)
+fi
+
+should_run_managed_gpu_inspection()
+{
+    [[ "${ALLOCATOR}" == "all" || "${ALLOCATOR}" == *cudaMallocManaged* ]] || return 1
+    [[ "${DEVICE}" == "all" || "${DEVICE}" == *gpu* ]] || return 1
+    [[ "${SIZE}" == "all" || "${SIZE}" == *256MiB* || "${SIZE}" == *1GiB* ]] || return 1
+    return 0
+}
+
+single_device_time_patterns()
+{
+    local patterns=()
+    local orders=()
+    local ops=()
+
+    case "${ACCESS_PATTERN}" in
+        all) orders=(sequential random) ;;
+        *) IFS=',' read -r -a orders <<< "${ACCESS_PATTERN}" ;;
+    esac
+
+    case "${ACCESS_OP}" in
+        all) ops=(write read) ;;
+        *) IFS=',' read -r -a ops <<< "${ACCESS_OP}" ;;
+    esac
+
+    for order in "${orders[@]}"; do
+        for op in "${ops[@]}"; do
+            patterns+=("${order}_${op}")
+        done
+    done
+
+    printf '%s\n' "${patterns[@]}"
+}
+
 # ------------------------------------------------------------
 # Metadata
 # ------------------------------------------------------------
@@ -188,6 +228,7 @@ fi
     echo "repetitions=${REPETITIONS}"
     echo "random_seed=${RANDOM_SEED}"
     echo "dry_run=${DRY_RUN}"
+    echo "large_only=${LARGE_ONLY}"
     echo "element_type=bench::data_t"
     echo "element_type_cpp=uint64_t"
 
@@ -277,23 +318,30 @@ python3 "${PROJECT_ROOT}/scripts/plot_bandwidth.py" \
     --input "${CSV_FILE}" \
     --output-dir "${RUN_DIR}/plots/bandwidth" \
     --mode "${MODE}" \
-    --large-only \
+    "${LARGE_ONLY_ARGS[@]}" \
     | tee "${RUN_DIR}/plot_bandwidth_stdout.log"
 
 case "${MODE}" in
     single_device|all)
-        python3 "${PROJECT_ROOT}/scripts/inspect_managed_gpu.py" \
-            --input "${CSV_FILE}" \
-            --output "${MANAGED_GPU_FILE}" \
-            | tee "${RUN_DIR}/managed_gpu_stdout.log"
+        if should_run_managed_gpu_inspection; then
+            python3 "${PROJECT_ROOT}/scripts/inspect_managed_gpu.py" \
+                --input "${CSV_FILE}" \
+                --output "${MANAGED_GPU_FILE}" \
+                | tee "${RUN_DIR}/managed_gpu_stdout.log" || true
+        else
+            echo "Skipping managed GPU inspection for this focused campaign." \
+                | tee "${RUN_DIR}/managed_gpu_stdout.log"
+        fi
 
-        python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
-            --input "${CSV_FILE}" \
-            --output-dir "${RUN_DIR}/plots/times" \
-            --mode "${MODE}" \
-            --pattern sequential_write \
-            --large-only \
-            | tee "${RUN_DIR}/plot_times_stdout.log"
+        while IFS= read -r TIME_PATTERN; do
+            python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
+                --input "${CSV_FILE}" \
+                --output-dir "${RUN_DIR}/plots/times_${TIME_PATTERN}" \
+                --mode "${MODE}" \
+                --pattern "${TIME_PATTERN}" \
+                "${LARGE_ONLY_ARGS[@]}" \
+                | tee "${RUN_DIR}/plot_times_${TIME_PATTERN}_stdout.log" || true
+        done < <(single_device_time_patterns)
         ;;&
     producer_consumer|all)
         python3 "${PROJECT_ROOT}/scripts/plot_cross_device.py" \
@@ -309,7 +357,7 @@ case "${MODE}" in
                 --output-dir "${RUN_DIR}/plots/times_${TRANSFER_PATTERN}" \
                 --mode "${MODE}" \
                 --pattern "${TRANSFER_PATTERN}" \
-                --large-only \
+                "${LARGE_ONLY_ARGS[@]}" \
                 | tee "${RUN_DIR}/plot_times_${TRANSFER_PATTERN}_stdout.log"
         done
         ;;
