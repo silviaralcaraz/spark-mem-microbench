@@ -6,14 +6,22 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 
-def filter_by_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
-    if mode == "all":
-        return df
+CROSS_DEVICE_PATTERNS = [
+    "cross_device_cpu_write_gpu_read",
+    "cross_device_gpu_write_cpu_read",
+]
 
-    if "experiment_mode" not in df.columns:
-        raise RuntimeError("Input CSV is missing required column for --mode: experiment_mode")
 
-    return df[df["experiment_mode"] == mode].copy()
+def filter_producer_consumer_rows(df: pd.DataFrame, mode: str) -> pd.DataFrame:
+    if "experiment_mode" in df.columns:
+        if mode not in {"all", "producer_consumer"}:
+            return df.iloc[0:0].copy()
+        return df[df["experiment_mode"] == "producer_consumer"].copy()
+
+    if mode not in {"all", "producer_consumer"}:
+        return df.iloc[0:0].copy()
+
+    return df[df["access_pattern"].isin(CROSS_DEVICE_PATTERNS)].copy()
 
 
 def main():
@@ -26,22 +34,19 @@ def main():
                         help="Output directory for plots")
     parser.add_argument("--sizes", nargs="+", default=["256MiB", "1GiB", "2GiB", "4GiB", "8GiB"],
                         help="Sizes to include")
-    parser.add_argument("--mode", choices=["all", "single_device", "producer_consumer", "explicit_copy"],
+    parser.add_argument("--mode", choices=["all", "producer_consumer"],
                         default="all", help="Experiment mode to plot")
     
     args = parser.parse_args()
     
     df = pd.read_csv(args.input)
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
-    df = filter_by_mode(df, args.mode)
-    
-    # Filter for cross-device patterns
+    df = filter_producer_consumer_rows(df, args.mode)
+
+    # Direction is still represented by the legacy access_pattern label.
     cross_device = df[
-        df["access_pattern"].isin([
-            "cross_device_cpu_write_gpu_read",
-            "cross_device_gpu_write_cpu_read"
-        ]) & 
-        df["size_label"].isin(args.sizes)
+        df["access_pattern"].isin(CROSS_DEVICE_PATTERNS)
+        & df["size_label"].isin(args.sizes)
     ]
     
     if cross_device.empty:
@@ -51,13 +56,18 @@ def main():
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    # Group by pattern and allocator
-    summary = cross_device.groupby([
+    group_cols = []
+    if "experiment_mode" in cross_device.columns:
+        group_cols.append("experiment_mode")
+
+    group_cols.extend([
         "access_pattern",
         "allocator",
         "managed_policy",
-        "size_label"
-    ]).agg({
+        "size_label",
+    ])
+
+    summary = cross_device.groupby(group_cols).agg({
         "bandwidth_gb_s": "median",
         "access_time_us": ["median", "std"],
         "alloc_time_us": "median"
@@ -69,7 +79,7 @@ def main():
     # Plot cross-device bandwidth
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
     
-    for pattern in ["cross_device_cpu_write_gpu_read", "cross_device_gpu_write_cpu_read"]:
+    for pattern in CROSS_DEVICE_PATTERNS:
         data = summary[summary["access_pattern"] == pattern]
         
         for allocator, group in data.groupby("allocator"):
@@ -84,7 +94,7 @@ def main():
     ax1.legend()
     
     # Plot access time comparison
-    for pattern in ["cross_device_cpu_write_gpu_read", "cross_device_gpu_write_cpu_read"]:
+    for pattern in CROSS_DEVICE_PATTERNS:
         data = summary[summary["access_pattern"] == pattern]
         
         for allocator, group in data.groupby("allocator"):
