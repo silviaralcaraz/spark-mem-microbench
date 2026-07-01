@@ -11,11 +11,6 @@ BENCHMARK_BIN="${PROJECT_ROOT}/build/cuda_memory_bench"
 
 BASE_RESULTS_DIR="${PROJECT_ROOT}/results"
 RUN_ID="$(date +%Y%m%d-%H%M%S)"
-RUN_DIR="${BASE_RESULTS_DIR}/${RUN_ID}"
-
-CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
-SUMMARY_FILE="${RUN_DIR}/summary_memory_bench.csv"
-MANAGED_GPU_FILE="${RUN_DIR}/managed_gpu_summary.csv"
 
 # ------------------------------------------------------------
 # Benchmark execution parameters
@@ -58,6 +53,13 @@ DATA_TYPE="${DATA_TYPE:-int64}"
 # Legacy compatibility: only pass --pattern when explicitly requested.
 PATTERN="${PATTERN:-all}"
 
+CAMPAIGN_NAME="${CAMPAIGN_NAME:-${MODE}}"
+RUN_DIR="${BASE_RESULTS_DIR}/${RUN_ID}-${CAMPAIGN_NAME}"
+
+CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
+SUMMARY_FILE="${RUN_DIR}/summary_memory_bench.csv"
+MANAGED_GPU_FILE="${RUN_DIR}/managed_gpu_summary.csv"
+
 mkdir -p "${RUN_DIR}"
 
 echo "============================================================"
@@ -65,6 +67,7 @@ echo " CUDA Memory Benchmark"
 echo "============================================================"
 echo "Project root:     ${PROJECT_ROOT}"
 echo "Benchmark binary: ${BENCHMARK_BIN}"
+echo "Campaign name:    ${CAMPAIGN_NAME}"
 echo "Run directory:    ${RUN_DIR}"
 echo
 echo "Warmup:           ${WARMUP}"
@@ -174,6 +177,7 @@ fi
 
 {
     echo "run_id=${RUN_ID}"
+    echo "campaign_name=${CAMPAIGN_NAME}"
     echo "date=$(date --iso-8601=seconds)"
     echo "hostname=$(hostname)"
     echo "user=$(whoami)"
