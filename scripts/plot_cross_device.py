@@ -6,6 +6,16 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 
+def filter_by_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
+    if mode == "all":
+        return df
+
+    if "experiment_mode" not in df.columns:
+        raise RuntimeError("Input CSV is missing required column for --mode: experiment_mode")
+
+    return df[df["experiment_mode"] == mode].copy()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Analyze CPU write GPU read and GPU write CPU read patterns."
@@ -16,11 +26,14 @@ def main():
                         help="Output directory for plots")
     parser.add_argument("--sizes", nargs="+", default=["256MiB", "1GiB", "2GiB", "4GiB", "8GiB"],
                         help="Sizes to include")
+    parser.add_argument("--mode", choices=["all", "single_device", "producer_consumer", "explicit_copy"],
+                        default="all", help="Experiment mode to plot")
     
     args = parser.parse_args()
     
     df = pd.read_csv(args.input)
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
+    df = filter_by_mode(df, args.mode)
     
     # Filter for cross-device patterns
     cross_device = df[

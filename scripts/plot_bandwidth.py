@@ -39,6 +39,16 @@ def label_for_row(row: pd.Series) -> str:
     return base
 
 
+def filter_by_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
+    if mode == "all":
+        return df
+
+    if "experiment_mode" not in df.columns:
+        raise RuntimeError("Input CSV is missing required column for --mode: experiment_mode")
+
+    return df[df["experiment_mode"] == mode].copy()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Plot bandwidth results from CUDA memory benchmark CSV."
@@ -76,6 +86,13 @@ def main() -> None:
         help="Only plot 16MiB and larger.",
     )
 
+    parser.add_argument(
+        "--mode",
+        choices=["all", "single_device", "producer_consumer", "explicit_copy"],
+        default="all",
+        help="Experiment mode to plot.",
+    )
+
     args = parser.parse_args()
 
     input_path = Path(args.input)
@@ -89,9 +106,10 @@ def main() -> None:
 
     df["warmup"] = parse_bool_series(df["warmup"])
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
+    df = filter_by_mode(df, args.mode)
 
     if df.empty:
-        raise RuntimeError("No valid non-warmup rows found.")
+        raise RuntimeError("No rows left after warmup/status/mode filtering.")
 
     if "size_bytes" not in df.columns:
         raise RuntimeError("Input CSV is missing required column: size_bytes")
