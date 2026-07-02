@@ -42,7 +42,8 @@ def main() -> None:
     ].copy()
 
     if df.empty:
-        raise RuntimeError("No rows matched the selected filters.")
+        print("No rows matched the selected managed-prefetch filters; skipping comparison.")
+        return
 
     df["total_time_us"] = (
         df["alloc_time_us"]
@@ -112,9 +113,12 @@ def main() -> None:
 
     comparison = pd.DataFrame(rows)
 
-    if not comparison.empty:
-        print("\n=== Prefetch speedups ===\n")
-        print(comparison.round(3).to_string(index=False))
+    if comparison.empty:
+        print("\nNo complete no_prefetch/prefetch_to_gpu pairs found; skipping speedup comparison.")
+        return
+
+    print("\n=== Prefetch speedups ===\n")
+    print(comparison.round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

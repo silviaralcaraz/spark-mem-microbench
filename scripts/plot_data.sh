@@ -144,7 +144,7 @@ if [[ "${PLOT_ALL_TIMES}" == "1" ]]; then
             --mode "${MODE}" \
             --pattern "${PATTERN}" \
             "${LARGE_ONLY_ARGS[@]}" \
-            | tee "${RUN_DIR}/plot_times_${PATTERN}_stdout.log" || true
+            | tee "${RUN_DIR}/plot_times_${PATTERN}_stdout.log"
     done
 else
     if [[ "${MODE}" == "explicit_copy" ]]; then
@@ -195,8 +195,9 @@ echo "============================================================"
 echo " Plotting completed"
 echo "============================================================"
 echo "Plots:"
-echo "  ${RUN_DIR}/plots/bandwidth"
-echo "  ${RUN_DIR}/plots/times_*"
-echo "  ${RUN_DIR}/plots/managed_prefetch"
-echo "  ${RUN_DIR}/plots/allocator_comparison"
+if [[ -d "${RUN_DIR}/plots" ]]; then
+    find "${RUN_DIR}/plots" -mindepth 1 -maxdepth 2 -type d | sort | sed 's#^#  #'
+else
+    echo "  No plot directories were created."
+fi
 echo "============================================================"

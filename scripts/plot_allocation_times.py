@@ -120,24 +120,31 @@ def main() -> None:
 
     input_path = Path(args.input)
     output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(input_path)
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
     df = filter_by_mode(df, args.mode)
 
     if df.empty:
-        raise RuntimeError("No rows left after warmup/status/mode filtering.")
+        print("No rows left after warmup/status/mode filtering; skipping time plots.")
+        return
 
     df = df[df["access_pattern"] == args.pattern].copy()
 
     if df.empty:
-        raise RuntimeError(f"No rows found for access pattern: {args.pattern}")
+        print(f"No rows found for access pattern {args.pattern}; skipping time plots.")
+        return
 
     df["size_order"] = df["size_bytes"]
 
     if args.large_only:
         df = df[df["size_order"] >= 16 * 1024**2]
+
+    if df.empty:
+        print("No rows left after size filtering; skipping time plots.")
+        return
+
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     df["total_time_us"] = (
         df["alloc_time_us"]

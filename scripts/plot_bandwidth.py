@@ -97,7 +97,6 @@ def main() -> None:
 
     input_path = Path(args.input)
     output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(input_path)
 
@@ -109,7 +108,8 @@ def main() -> None:
     df = filter_by_mode(df, args.mode)
 
     if df.empty:
-        raise RuntimeError("No rows left after warmup/status/mode filtering.")
+        print("No rows left after warmup/status/mode filtering; skipping bandwidth plots.")
+        return
 
     if "size_bytes" not in df.columns:
         raise RuntimeError("Input CSV is missing required column: size_bytes")
@@ -126,7 +126,10 @@ def main() -> None:
         df = df[df["size_order"] >= 16 * 1024**2]
 
     if df.empty:
-        raise RuntimeError("No rows left after filtering.")
+        print("No rows left after selected filters; skipping bandwidth plots.")
+        return
+
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     group_cols = [
         "allocator",

@@ -327,7 +327,7 @@ case "${MODE}" in
             python3 "${PROJECT_ROOT}/scripts/inspect_managed_gpu.py" \
                 --input "${CSV_FILE}" \
                 --output "${MANAGED_GPU_FILE}" \
-                | tee "${RUN_DIR}/managed_gpu_stdout.log" || true
+                | tee "${RUN_DIR}/managed_gpu_stdout.log"
         else
             echo "Skipping managed GPU inspection for this focused campaign." \
                 | tee "${RUN_DIR}/managed_gpu_stdout.log"
@@ -340,7 +340,7 @@ case "${MODE}" in
                 --mode "${MODE}" \
                 --pattern "${TIME_PATTERN}" \
                 "${LARGE_ONLY_ARGS[@]}" \
-                | tee "${RUN_DIR}/plot_times_${TIME_PATTERN}_stdout.log" || true
+                | tee "${RUN_DIR}/plot_times_${TIME_PATTERN}_stdout.log"
         done < <(single_device_time_patterns)
         ;;&
     producer_consumer|all)
@@ -429,8 +429,9 @@ echo "  ${RUN_DIR}/summary_stdout.log"
 echo "  ${RUN_DIR}/managed_gpu_stdout.log"
 echo
 echo "Plots:"
-echo "  ${RUN_DIR}/plots/bandwidth"
-echo "  ${RUN_DIR}/plots/times"
-echo "  ${RUN_DIR}/plots/managed_prefetch"
-echo "  ${RUN_DIR}/plots/allocator_comparison"
+if [[ -d "${RUN_DIR}/plots" ]]; then
+    find "${RUN_DIR}/plots" -mindepth 1 -maxdepth 2 -type d | sort | sed 's#^#  #'
+else
+    echo "  No plot directories were created."
+fi
 echo "============================================================"

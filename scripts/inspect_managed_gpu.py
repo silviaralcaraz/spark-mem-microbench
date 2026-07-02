@@ -63,7 +63,8 @@ def main() -> None:
         df = df[df["access_pattern"] == args.pattern]
 
     if df.empty:
-        raise RuntimeError("No rows matched the selected filters.")
+        print("No rows matched the selected managed-GPU filters; skipping inspection.")
+        return
 
     df = df.assign(
         total_time_us=lambda x:
