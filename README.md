@@ -1,41 +1,88 @@
 # spark-mem-microbench
 
-Microbenchmarks for studying the memory system of the NVIDIA DGX Spark Box.
+Microbenchmarks for studying memory behavior on NVIDIA DGX Spark / unified-memory systems using CUDA.
 
-## Key features
-- Multiple allocators: `malloc`, `cudaMalloc`, `cudaMallocManaged`, `cudaHostAlloc (default -> emulates cudaMallocHost)`, `malloc` + `cudaHostRegistered`
-- Multiple access patterns:
-    - Sequential read/write
-    - Random read/write. Random writes use a deterministic shuffled permutation and write each element exactly once.
-    - Cross-device access patterns (CPU↔GPU transfers)
-    - Explicit transfers (H2D, D2H, roundtrip)
-- Single benchmark element type: `bench::data_t` (`uint64_t`)
-- Touch modes: Cold (uninitialized) and Warm (pre-initialized)
-- Managed memory policies: No prefetch, prefetch to CPU, prefetch to GPU.
+## Key Features
 
-## Compilation
+- Experiment modes:
+  - `single_device`: CPU or GPU accesses one allocation.
+  - `producer_consumer`: one device produces data and the other consumes it.
+  - `explicit_copy`: H2D, D2H, and roundtrip copy baselines.
+- Allocators:
+  - `malloc`
+  - `cudaMalloc`
+  - `cudaMallocManaged`
+  - `cudaHostAlloc`
+  - `mallocPlusCudaHostRegistered`
+- Access orders and operations:
+  - sequential read/write
+  - random read/write with deterministic shuffled permutations
+- Managed-memory policies:
+  - no prefetch
+  - prefetch to CPU
+  - prefetch to GPU
+- Fixed benchmark element type: `bench::data_t` (`uint64_t`).
+
+## Build
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-## Simple execution
+## Benchmark CLI
 
 ```bash
 ./build/cuda_memory_bench --help
 ```
 
+## Python Environment
 
-## Automatize the experiments
-
-```bash
-chmod +x scripts/*.py
-chmod +x scripts/run_microbench.sh
-```
+The analysis and plotting scripts use a local virtual environment. Create it with:
 
 ```bash
-./scripts/run_microbench.sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-See `scripts/README.txt` for detailed documentation on experiment configuration and analysis.
+`.venv/` is local machine state and is ignored by git. `requirements.txt` is the reproducible environment spec.
+
+## Scripted Campaigns
+
+Run all default modes:
+
+```bash
+./scripts/run_campaigns.sh
+```
+
+Run one mode:
+
+```bash
+MODE=single_device ./scripts/run_microbench.sh
+MODE=producer_consumer ./scripts/run_microbench.sh
+MODE=explicit_copy ./scripts/run_microbench.sh
+```
+
+Small smoke campaign with plots for small sizes:
+
+```bash
+source .venv/bin/activate
+
+LARGE_ONLY=0 \
+SIZE=4KiB,64KiB \
+WARMUP=1 \
+REPETITIONS=3 \
+./scripts/run_campaigns.sh
+```
+
+Results are written as one directory per campaign mode:
+
+```text
+results/<timestamp>-single_device/
+results/<timestamp>-producer_consumer/
+results/<timestamp>-explicit_copy/
+```
+
+See [scripts/README.md](scripts/README.md) for detailed workflow, filters, plotting commands, and compatibility notes.

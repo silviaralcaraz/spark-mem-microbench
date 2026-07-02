@@ -1,19 +1,34 @@
-# Refactor (June'26): TODOs
+# Refactor Status
 
-- Launcher script support for MODE=....
-- Named experiment/campaign scripts.
-- Analysis scripts updated around independent experiment CSVs.
+The benchmark has moved from a legacy pattern-first workflow to a mode-oriented workflow.
 
------
+## Implemented
 
-- Optional CSV column like experiment_mode.
+- Internal experiment model based on `ExperimentCase` and `ExperimentMode`.
+- Benchmark CLI supports:
+  - `--mode single_device`
+  - `--mode producer_consumer`
+  - `--mode explicit_copy`
+  - `--access-pattern`
+  - `--access-op`
+  - `--producer`
+  - `--consumer`
+  - `--copy-direction`
+- CSV output includes `experiment_mode`.
+- Summary and plotting scripts are mode-aware.
+- `scripts/run_microbench.sh` launches one campaign mode at a time.
+- `scripts/run_campaigns.sh` orchestrates all default modes.
+- Run directories are mode-suffixed.
+- `plot_data.sh` can replay a run and infer mode from `metadata.txt`.
 
-Because of this change some python scripts would be modify in the future to include that column:
-- scripts/summarize_results.py
-- scripts/plot_bandwidth.py
-- scripts/plot_allocation_times.py
-- scripts/inspect_managed_gpu.py
-- scripts/plot_cross_device.py
-- scripts/compare_managed_prefetch.py
+## Compatibility
 
-Those will still run, but they will not include experiment_mode in their summaries/plot grouping. It's no problematic if -> one CSV per mode. Problematic if --mode is used (in this case names of experiments must be added).
+- Legacy `--pattern` / `PATTERN` remains available for old commands.
+- Legacy access-pattern labels are still present in CSV `access_pattern` and are used as specific operation/direction labels.
+- New scripts should prefer `experiment_mode` for experiment-family selection.
+
+## Remaining Cleanup Ideas
+
+- Make focused plotting scripts gracefully no-op when a focused campaign has no matching rows.
+- Update or remove legacy-only helper scripts if they become unused.
+- Eventually shrink or remove `LegacyAccessPattern` once old CSV/CLI compatibility is no longer needed.
