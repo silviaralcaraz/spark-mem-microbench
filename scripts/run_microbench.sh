@@ -55,7 +55,11 @@ DATA_TYPE="${DATA_TYPE:-int64}"
 PATTERN="${PATTERN:-all}"
 
 CAMPAIGN_NAME="${CAMPAIGN_NAME:-${MODE}}"
-RUN_DIR="${BASE_RESULTS_DIR}/${RUN_ID}-${CAMPAIGN_NAME}"
+if [[ -n "${RESULTS_DIR:-}" ]]; then
+    RUN_DIR="${RESULTS_DIR}"
+else
+    RUN_DIR="${BASE_RESULTS_DIR}/${RUN_ID}-${CAMPAIGN_NAME}"
+fi
 
 CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
 SUMMARY_FILE="${RUN_DIR}/summary_memory_bench.csv"
