@@ -18,8 +18,8 @@ The benchmark has moved from a legacy pattern-first workflow to a mode-oriented 
 - Summary and plotting scripts are mode-aware.
 - `scripts/run_microbench.sh` launches one campaign mode at a time.
 - `scripts/run_campaigns.sh` orchestrates all default modes.
-- Run directories are mode-suffixed.
-- `plot_data.sh` can replay a run and infer mode from `metadata.txt`.
+- `run_campaigns.sh` creates one campaign root with per-mode subdirectories and a merged root `summary_memory_bench.csv`.
+- `plot_data.sh` can replay either a campaign root or a mode subdirectory and infer mode from `metadata.txt`.
 
 ## Compatibility
 

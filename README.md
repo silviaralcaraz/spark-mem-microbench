@@ -77,12 +77,16 @@ REPETITIONS=3 \
 ./scripts/run_campaigns.sh
 ```
 
-Results are written as one directory per campaign mode:
+Results are written as one campaign root with one subdirectory per mode and a merged campaign summary:
 
 ```text
-results/<timestamp>-single_device/
-results/<timestamp>-producer_consumer/
-results/<timestamp>-explicit_copy/
+results/<timestamp>-campaign/
+  summary_memory_bench.csv
+  single_device/
+  producer_consumer/
+  explicit_copy/
 ```
+
+Use `CAMPAIGN_NAME=<name>` to replace the default `campaign` suffix.
 
 See [scripts/README.md](scripts/README.md) for detailed workflow, filters, plotting commands, and compatibility notes.

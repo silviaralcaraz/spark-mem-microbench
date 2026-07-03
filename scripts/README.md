@@ -38,15 +38,19 @@ MODES="single_device explicit_copy" ./scripts/run_campaigns.sh
 
 ## Output Layout
 
-Each campaign writes one timestamped, mode-suffixed directory:
+A multi-mode campaign writes one timestamped root directory, with one subdirectory per mode:
 
 ```text
-results/<timestamp>-single_device/
-results/<timestamp>-producer_consumer/
-results/<timestamp>-explicit_copy/
+results/<timestamp>-<campaign_name>/
+  summary_memory_bench.csv
+  single_device/
+  producer_consumer/
+  explicit_copy/
 ```
 
-Each directory contains:
+The campaign-level `summary_memory_bench.csv` merges the per-mode summaries and adds `campaign_mode_dir` so each row can be traced back to its mode subdirectory.
+
+Each mode directory contains:
 
 ```text
 spark_cuda_memory_bench.csv
@@ -57,7 +61,7 @@ summary_stdout.log
 plots/
 ```
 
-Other logs may also appear (e.g., `managed_gpu_stdout.log`).
+Single-mode launches through `run_microbench.sh` still write one standalone timestamped run directory. Other logs may also appear (e.g., `managed_gpu_stdout.log`).
 
 ## Python Environment
 
@@ -253,16 +257,26 @@ python3 scripts/summarize_results.py \
 
 The summary groups by `experiment_mode` when the column exists. It also groups by `random_seed` by default to avoid silently mixing different random permutations. Use `--ignore-seed` only when you intentionally want to aggregate across seeds.
 
-Re-plot an existing run directory:
+Merge an existing campaign's per-mode summaries:
 
 ```bash
-LARGE_ONLY=0 ./scripts/plot_data.sh results/<run>
+python3 scripts/merge_campaign_summaries.py \
+  --campaign-dir results/<campaign>
 ```
 
-`plot_data.sh` detects `mode=...` from `metadata.txt` by default. You can override it:
+`run_campaigns.sh` runs this automatically at the end of non-dry-run campaigns.
+
+Re-plot an existing campaign root or mode run directory:
 
 ```bash
-MODE=producer_consumer ./scripts/plot_data.sh results/<run>
+LARGE_ONLY=0 ./scripts/plot_data.sh results/<campaign>
+LARGE_ONLY=0 ./scripts/plot_data.sh results/<campaign>/single_device
+```
+
+`plot_data.sh` detects mode subdirectories from a campaign root and detects `mode=...` from each `metadata.txt` by default. You can override it:
+
+```bash
+MODE=producer_consumer ./scripts/plot_data.sh results/<campaign>
 ```
 
 Bandwidth plots:

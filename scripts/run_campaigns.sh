@@ -27,6 +27,7 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_MICROBENCH="${PROJECT_ROOT}/scripts/run_microbench.sh"
+MERGE_SUMMARIES="${PROJECT_ROOT}/scripts/merge_campaign_summaries.py"
 BASE_RESULTS_DIR="${PROJECT_ROOT}/results"
 RUN_ID="$(date +%Y%m%d-%H%M%S)"
 
@@ -68,9 +69,26 @@ for MODE_NAME in ${MODES}; do
     echo "============================================================"
 done
 
+if [[ "${DRY_RUN:-0}" != "1" ]]; then
+    echo
+    echo "============================================================"
+    echo " Building campaign-level summary"
+    echo "============================================================"
+    python3 "${MERGE_SUMMARIES}" \
+        --campaign-dir "${CAMPAIGN_DIR}" \
+        --output "${CAMPAIGN_DIR}/summary_memory_bench.csv"
+else
+    echo
+    echo "Skipping campaign-level summary for dry run."
+fi
+
 echo
 echo "============================================================"
 echo " All requested campaigns completed"
 echo " Campaign directory:"
 echo "   ${CAMPAIGN_DIR}"
+if [[ "${DRY_RUN:-0}" != "1" ]]; then
+    echo " Campaign summary:"
+    echo "   ${CAMPAIGN_DIR}/summary_memory_bench.csv"
+fi
 echo "============================================================"
