@@ -3,14 +3,15 @@
 set -euo pipefail
 
 # ============================================================
-# Plot-only helper for an existing benchmark run directory
+# Plot-only helper for existing benchmark results
 # ============================================================
 #
 # Usage:
-#   ./scripts/plot_data.sh <run_directory>
+#   ./scripts/plot_data.sh <run_directory_or_campaign_directory>
 #
-# Example:
-#   ./scripts/plot_data.sh results/20260518-121017
+# Examples:
+#   ./scripts/plot_data.sh results/20260518-121017-single_device
+#   ./scripts/plot_data.sh results/20260703-103830-cache_ladder
 #
 # Optional environment variables:
 #   MODE=auto                 all, single_device, producer_consumer, explicit_copy, or auto
@@ -29,10 +30,11 @@ PLOT_ALL_TIMES="${PLOT_ALL_TIMES:-1}"
 
 if [[ $# -ne 1 ]]; then
     echo "Usage:"
-    echo "  $0 <run_directory>"
+    echo "  $0 <run_directory_or_campaign_directory>"
     echo
-    echo "Example:"
-    echo "  $0 results/20260518-121017"
+    echo "Examples:"
+    echo "  $0 results/20260518-121017-single_device"
+    echo "  $0 results/20260703-103830-cache_ladder"
     exit 1
 fi
 
@@ -43,161 +45,272 @@ if [[ "${RUN_DIR}" != /* ]]; then
     RUN_DIR="${PROJECT_ROOT}/${RUN_DIR}"
 fi
 
-CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
-METADATA_FILE="${RUN_DIR}/metadata.txt"
-
 if [[ ! -d "${RUN_DIR}" ]]; then
-    echo "ERROR: run directory does not exist:"
+    echo "ERROR: directory does not exist:"
     echo "  ${RUN_DIR}"
     exit 1
 fi
-
-if [[ ! -f "${CSV_FILE}" ]]; then
-    echo "ERROR: benchmark CSV not found:"
-    echo "  ${CSV_FILE}"
-    exit 1
-fi
-
-if [[ "${MODE}" == "auto" && -f "${METADATA_FILE}" ]]; then
-    DETECTED_MODE="$(sed -n 's/^mode=//p' "${METADATA_FILE}" | head -n 1)"
-    MODE="${DETECTED_MODE:-all}"
-fi
-
-if [[ "${MODE}" == "auto" ]]; then
-    MODE="all"
-fi
-
-echo "============================================================"
-echo " Plot CUDA Memory Benchmark Data"
-echo "============================================================"
-echo "Project root: ${PROJECT_ROOT}"
-echo "Run dir:      ${RUN_DIR}"
-echo "CSV file:     ${CSV_FILE}"
-echo "Python:       ${PYTHON}"
-echo "Mode:         ${MODE}"
-echo "Large only:   ${LARGE_ONLY}"
-echo "All times:    ${PLOT_ALL_TIMES}"
-echo "============================================================"
 
 LARGE_ONLY_ARGS=()
 if [[ "${LARGE_ONLY}" == "1" ]]; then
     LARGE_ONLY_ARGS+=(--large-only)
 fi
 
-# ------------------------------------------------------------
-# Bandwidth plots
-# ------------------------------------------------------------
+resolve_mode()
+{
+    local run_dir="$1"
+    local requested_mode="$2"
+    local metadata_file="${run_dir}/metadata.txt"
+    local resolved_mode="${requested_mode}"
 
-"${PYTHON}" "${PROJECT_ROOT}/scripts/plot_bandwidth.py" \
-    --input "${CSV_FILE}" \
-    --output-dir "${RUN_DIR}/plots/bandwidth" \
-    --mode "${MODE}" \
-    "${LARGE_ONLY_ARGS[@]}" \
-    | tee "${RUN_DIR}/plot_bandwidth_stdout.log"
-
-# ------------------------------------------------------------
-# Mode-specific plots
-# ------------------------------------------------------------
-
-TIME_PATTERNS=()
-case "${MODE}" in
-    single_device)
-        TIME_PATTERNS=(sequential_write sequential_read random_read random_write)
-        ;;
-    explicit_copy)
-        TIME_PATTERNS=(copy_h2d copy_d2h copy_roundtrip)
-        ;;
-    all)
-        TIME_PATTERNS=(
-            sequential_write
-            sequential_read
-            random_read
-            random_write
-            copy_h2d
-            copy_d2h
-            copy_roundtrip
-        )
-        ;;
-    producer_consumer)
-        TIME_PATTERNS=()
-        ;;
-    *)
-        echo "ERROR: invalid MODE: ${MODE}"
-        echo "Valid values: auto, all, single_device, producer_consumer, explicit_copy"
-        exit 1
-        ;;
-esac
-
-if [[ "${MODE}" == "producer_consumer" || "${MODE}" == "all" ]]; then
-    "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_cross_device.py" \
-        --input "${CSV_FILE}" \
-        --output-dir "${RUN_DIR}/plots/cross_device" \
-        --mode "${MODE}" \
-        | tee "${RUN_DIR}/plot_cross_device_stdout.log"
-fi
-
-if [[ "${PLOT_ALL_TIMES}" == "1" ]]; then
-    for PATTERN in "${TIME_PATTERNS[@]}"; do
-        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
-            --input "${CSV_FILE}" \
-            --output-dir "${RUN_DIR}/plots/times_${PATTERN}" \
-            --mode "${MODE}" \
-            --pattern "${PATTERN}" \
-            "${LARGE_ONLY_ARGS[@]}" \
-            | tee "${RUN_DIR}/plot_times_${PATTERN}_stdout.log"
-    done
-else
-    if [[ "${MODE}" == "explicit_copy" ]]; then
-        DEFAULT_PATTERN="copy_h2d"
-    else
-        DEFAULT_PATTERN="sequential_write"
+    if [[ "${resolved_mode}" == "auto" && -f "${metadata_file}" ]]; then
+        local detected_mode
+        detected_mode="$(sed -n 's/^mode=//p' "${metadata_file}" | head -n 1)"
+        resolved_mode="${detected_mode:-all}"
     fi
 
-    "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
-        --input "${CSV_FILE}" \
-        --output-dir "${RUN_DIR}/plots/times" \
-        --mode "${MODE}" \
-        --pattern "${DEFAULT_PATTERN}" \
+    if [[ "${resolved_mode}" == "auto" ]]; then
+        resolved_mode="all"
+    fi
+
+    printf '%s\n' "${resolved_mode}"
+}
+
+plot_run_dir()
+{
+    local run_dir="$1"
+    local requested_mode="$2"
+    local csv_file="${run_dir}/spark_cuda_memory_bench.csv"
+    local mode
+
+    if [[ ! -f "${csv_file}" ]]; then
+        echo "ERROR: benchmark CSV not found:"
+        echo "  ${csv_file}"
+        return 1
+    fi
+
+    mode="$(resolve_mode "${run_dir}" "${requested_mode}")"
+
+    echo "============================================================"
+    echo " Plot CUDA Memory Benchmark Data"
+    echo "============================================================"
+    echo "Project root: ${PROJECT_ROOT}"
+    echo "Run dir:      ${run_dir}"
+    echo "CSV file:     ${csv_file}"
+    echo "Python:       ${PYTHON}"
+    echo "Mode:         ${mode}"
+    echo "Large only:   ${LARGE_ONLY}"
+    echo "All times:    ${PLOT_ALL_TIMES}"
+    echo "============================================================"
+
+    # ------------------------------------------------------------
+    # Bandwidth plots
+    # ------------------------------------------------------------
+
+    "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_bandwidth.py" \
+        --input "${csv_file}" \
+        --output-dir "${run_dir}/plots/bandwidth" \
+        --mode "${mode}" \
         "${LARGE_ONLY_ARGS[@]}" \
-        | tee "${RUN_DIR}/plot_times_stdout.log"
-fi
+        | tee "${run_dir}/plot_bandwidth_stdout.log"
 
-# ------------------------------------------------------------
-# Optional focused single-device plots
-# ------------------------------------------------------------
+    # ------------------------------------------------------------
+    # Mode-specific plots
+    # ------------------------------------------------------------
 
-if [[ "${MODE}" == "single_device" || "${MODE}" == "all" ]]; then
-if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
-    for PLOT_SIZE in 256MiB 1GiB 2GiB 4GiB 8GiB; do
-        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
-            --input "${CSV_FILE}" \
-            --output-dir "${RUN_DIR}/plots/managed_prefetch" \
-            --pattern sequential_write \
-            --size "${PLOT_SIZE}" \
-            | tee "${RUN_DIR}/plot_managed_prefetch_${PLOT_SIZE}_stdout.log" || true
+    local time_patterns=()
+    case "${mode}" in
+        single_device)
+            time_patterns=(sequential_write sequential_read random_read random_write)
+            ;;
+        explicit_copy)
+            time_patterns=(copy_h2d copy_d2h copy_roundtrip)
+            ;;
+        all)
+            time_patterns=(
+                sequential_write
+                sequential_read
+                random_read
+                random_write
+                copy_h2d
+                copy_d2h
+                copy_roundtrip
+            )
+            ;;
+        producer_consumer)
+            time_patterns=()
+            ;;
+        *)
+            echo "ERROR: invalid MODE: ${mode}"
+            echo "Valid values: auto, all, single_device, producer_consumer, explicit_copy"
+            return 1
+            ;;
+    esac
+
+    if [[ "${mode}" == "producer_consumer" || "${mode}" == "all" ]]; then
+        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_cross_device.py" \
+            --input "${csv_file}" \
+            --output-dir "${run_dir}/plots/cross_device" \
+            --mode "${mode}" \
+            | tee "${run_dir}/plot_cross_device_stdout.log"
+    fi
+
+    if [[ "${PLOT_ALL_TIMES}" == "1" ]]; then
+        local pattern
+        for pattern in "${time_patterns[@]}"; do
+            "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
+                --input "${csv_file}" \
+                --output-dir "${run_dir}/plots/times_${pattern}" \
+                --mode "${mode}" \
+                --pattern "${pattern}" \
+                "${LARGE_ONLY_ARGS[@]}" \
+                | tee "${run_dir}/plot_times_${pattern}_stdout.log"
+        done
+    else
+        local default_pattern
+        if [[ "${mode}" == "explicit_copy" ]]; then
+            default_pattern="copy_h2d"
+        else
+            default_pattern="sequential_write"
+        fi
+
+        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
+            --input "${csv_file}" \
+            --output-dir "${run_dir}/plots/times" \
+            --mode "${mode}" \
+            --pattern "${default_pattern}" \
+            "${LARGE_ONLY_ARGS[@]}" \
+            | tee "${run_dir}/plot_times_stdout.log"
+    fi
+
+    # ------------------------------------------------------------
+    # Optional focused single-device plots
+    # ------------------------------------------------------------
+
+    if [[ "${mode}" == "single_device" || "${mode}" == "all" ]]; then
+    if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
+        local plot_size
+        for plot_size in 256MiB 1GiB 2GiB 4GiB 8GiB; do
+            "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \
+                --input "${csv_file}" \
+                --output-dir "${run_dir}/plots/managed_prefetch" \
+                --pattern sequential_write \
+                --size "${plot_size}" \
+                | tee "${run_dir}/plot_managed_prefetch_${plot_size}_stdout.log" || true
+        done
+    fi
+
+    if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
+        local allocator_pattern
+        for allocator_pattern in sequential_read sequential_write random_read random_write; do
+            "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
+                --input "${csv_file}" \
+                --output-dir "${run_dir}/plots/allocator_comparison" \
+                --pattern "${allocator_pattern}" \
+                --touch-mode warm \
+                --size 1GiB \
+                | tee "${run_dir}/plot_allocator_${allocator_pattern}_stdout.log" || true
+        done
+    fi
+    fi
+
+    echo "============================================================"
+    echo " Plotting completed"
+    echo "============================================================"
+    echo "Plots:"
+    if [[ -d "${run_dir}/plots" ]]; then
+        find "${run_dir}/plots" -mindepth 1 -maxdepth 2 -type d | sort | sed 's#^#  #'
+    else
+        echo "  No plot directories were created."
+    fi
+    echo "============================================================"
+}
+
+collect_campaign_run_dirs()
+{
+    local campaign_dir="$1"
+    local requested_mode="$2"
+    local mode_name
+    local candidate
+    local found=0
+
+    if [[ "${requested_mode}" != "auto" && "${requested_mode}" != "all" ]]; then
+        candidate="${campaign_dir}/${requested_mode}"
+        if [[ -f "${candidate}/spark_cuda_memory_bench.csv" ]]; then
+            printf '%s\n' "${candidate}"
+            return 0
+        fi
+        return 1
+    fi
+
+    for mode_name in single_device producer_consumer explicit_copy; do
+        candidate="${campaign_dir}/${mode_name}"
+        if [[ -f "${candidate}/spark_cuda_memory_bench.csv" ]]; then
+            printf '%s\n' "${candidate}"
+            found=1
+        fi
     done
+
+    # Include any extra run-like child directories, while keeping the known modes first.
+    while IFS= read -r candidate; do
+        case "${candidate}" in
+            "${campaign_dir}/single_device"|"${campaign_dir}/producer_consumer"|"${campaign_dir}/explicit_copy")
+                continue
+                ;;
+        esac
+        printf '%s\n' "${candidate}"
+        found=1
+    done < <(find "${campaign_dir}" -mindepth 2 -maxdepth 2 -name spark_cuda_memory_bench.csv -printf '%h\n' | sort)
+
+    [[ "${found}" == "1" ]]
+}
+
+CSV_FILE="${RUN_DIR}/spark_cuda_memory_bench.csv"
+
+if [[ -f "${CSV_FILE}" ]]; then
+    plot_run_dir "${RUN_DIR}" "${MODE}"
+    exit 0
 fi
 
-if [[ -f "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" ]]; then
-    for PATTERN in sequential_read sequential_write random_read random_write; do
-        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_allocator_comparison.py" \
-            --input "${CSV_FILE}" \
-            --output-dir "${RUN_DIR}/plots/allocator_comparison" \
-            --pattern "${PATTERN}" \
-            --touch-mode warm \
-            --size 1GiB \
-            | tee "${RUN_DIR}/plot_allocator_${PATTERN}_stdout.log" || true
-    done
-fi
+mapfile -t CAMPAIGN_RUN_DIRS < <(collect_campaign_run_dirs "${RUN_DIR}" "${MODE}" || true)
+
+if [[ "${#CAMPAIGN_RUN_DIRS[@]}" -eq 0 ]]; then
+    echo "ERROR: no benchmark CSV found."
+    echo "Expected either:"
+    echo "  ${RUN_DIR}/spark_cuda_memory_bench.csv"
+    echo "or mode subdirectories such as:"
+    echo "  ${RUN_DIR}/single_device/spark_cuda_memory_bench.csv"
+    exit 1
 fi
 
 echo "============================================================"
-echo " Plotting completed"
+echo " Plot CUDA Memory Benchmark Campaign"
 echo "============================================================"
-echo "Plots:"
-if [[ -d "${RUN_DIR}/plots" ]]; then
-    find "${RUN_DIR}/plots" -mindepth 1 -maxdepth 2 -type d | sort | sed 's#^#  #'
-else
-    echo "  No plot directories were created."
-fi
+echo "Project root:  ${PROJECT_ROOT}"
+echo "Campaign dir:  ${RUN_DIR}"
+echo "Python:        ${PYTHON}"
+echo "Requested mode: ${MODE}"
+echo "Large only:    ${LARGE_ONLY}"
+echo "All times:     ${PLOT_ALL_TIMES}"
+echo "Runs found:"
+printf '  %s\n' "${CAMPAIGN_RUN_DIRS[@]}"
+echo "============================================================"
+
+for MODE_RUN_DIR in "${CAMPAIGN_RUN_DIRS[@]}"; do
+    plot_run_dir "${MODE_RUN_DIR}" auto
+done
+
+echo "============================================================"
+echo " Campaign plotting completed"
+echo "============================================================"
+echo "Campaign dir:"
+echo "  ${RUN_DIR}"
+echo "Mode plot directories:"
+for MODE_RUN_DIR in "${CAMPAIGN_RUN_DIRS[@]}"; do
+    if [[ -d "${MODE_RUN_DIR}/plots" ]]; then
+        echo "  ${MODE_RUN_DIR}/plots"
+    else
+        echo "  ${MODE_RUN_DIR}/plots (not created)"
+    fi
+done
 echo "============================================================"
