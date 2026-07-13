@@ -288,6 +288,17 @@ python3 scripts/plot_bandwidth.py \
   --mode single_device
 ```
 
+For `single_device`, bandwidth plots are split by consumer device and operation, for example:
+
+```text
+bandwidth_cpu_sequential_read.png
+bandwidth_gpu_sequential_read.png
+bandwidth_cpu_sequential_write.png
+bandwidth_gpu_sequential_write.png
+```
+
+Legends omit constant/default dimensions such as `warm`, `no_prefetch`, and `not_applicable`, and only show touch/prefetch when they distinguish lines.
+
 Time plots for a specific CSV `access_pattern` label:
 
 ```bash
