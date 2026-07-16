@@ -49,7 +49,7 @@ enum class MemAllocator
     CudaMalloc,
     CudaMallocManaged,
     CudaHostAlloc,
-    MallocPlusCudaHostRegistered    
+    MallocPlusCudaHostRegistered
 };
 
 enum class AccessDevice
@@ -75,7 +75,7 @@ enum class ManagedPolicy
 
 
 
-//TODO: remove 
+//TODO: remove
 enum class LegacyAccessPattern
 {
     SequentialWrite,
@@ -108,7 +108,7 @@ struct CudaMemoryInfo
 
 ///////////////////////////////////////////////////////////////////////////////
 /*
- transfer_h2d:   
+ transfer_h2d:
   h2d_time_us = measured H2D copy time
   d2h_time_us = 0
   access_time_us = h2d_time_us
@@ -133,6 +133,7 @@ struct BenchmarkRow
     std::string touch_mode;
     std::string managed_policy;
 
+    uint32_t cpu_threads = 0;
     size_t size_bytes = 0;
     std::string size_label;
     int repetition = 0;

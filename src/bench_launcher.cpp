@@ -42,6 +42,7 @@ namespace
         row.experiment_mode = experiment_mode_to_string(exp.mode);
         row.allocator = allocator_to_string(exp.allocator);
         row.access_device = device_to_string(access_device_for_case(exp));
+        row.cpu_threads = exp.cpu_threads;
         row.access_pattern = pattern_to_string(legacy_pattern);
         row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
         row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
@@ -121,7 +122,7 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, LegacyAccessPattern pattern)
+    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, LegacyAccessPattern pattern, uint32_t cpu_threads)
     {
         if (touch_mode != TouchMode::Warm)
         {
@@ -131,8 +132,8 @@ namespace
         // Handle cross-device patterns
         if (pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead)
         {
-            // CPU writes data that GPU will later read
-            cpu_sequential_write(data, n);
+            // CPU writes data that GPU will later read. This producer-side setup is not timed.
+            cpu_sequential_write(data, n, 1);
             return;
         }
 
@@ -145,7 +146,7 @@ namespace
 
         if (device == AccessDevice::CPU)
         {
-            cpu_sequential_write(data, n);
+            cpu_sequential_write(data, n, cpu_threads);
         }
         else
         {
@@ -208,7 +209,8 @@ namespace
                                               LegacyAccessPattern pattern,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
-                                              double *access_time_us)
+                                              double *access_time_us,
+                                              uint32_t cpu_threads)
     {
         if (access_time_us == nullptr)
         {
@@ -219,7 +221,7 @@ namespace
         {
             double a0 = now_us();
 
-            bench::data_t checksum = cpu_sequential_write(data, n);
+            bench::data_t checksum = cpu_sequential_write(data, n, cpu_threads);
 
             double a1 = now_us();
             *access_time_us = a1 - a0;
@@ -231,12 +233,12 @@ namespace
         {
             if (touch_mode == TouchMode::Cold)
             {
-                cpu_sequential_write(data, n);
+                cpu_sequential_write(data, n, cpu_threads);
             }
 
             double a0 = now_us();
 
-            bench::data_t checksum = cpu_sequential_read(data, n);
+            bench::data_t checksum = cpu_sequential_read(data, n, cpu_threads);
 
             double a1 = now_us();
             *access_time_us = a1 - a0;
@@ -248,7 +250,7 @@ namespace
         {
             if (touch_mode == TouchMode::Cold)
             {
-                cpu_sequential_write(data, n);
+                cpu_sequential_write(data, n, cpu_threads);
             }
 
             std::vector<bench::index_t> indices =
@@ -256,7 +258,7 @@ namespace
 
             double a0 = now_us();
 
-            bench::data_t checksum = cpu_random_read(data, indices);
+            bench::data_t checksum = cpu_random_read(data, indices, cpu_threads);
 
             double a1 = now_us();
             *access_time_us = a1 - a0;
@@ -271,7 +273,7 @@ namespace
 
             double a0 = now_us();
 
-            bench::data_t checksum = cpu_random_write(data, indices);
+            bench::data_t checksum = cpu_random_write(data, indices, cpu_threads);
 
             double a1 = now_us();
             *access_time_us = a1 - a0;
@@ -341,6 +343,7 @@ namespace
     static bench::data_t run_access_phase(bench::data_t *data,
                                           size_t n,
                                           AccessDevice device,
+                                          uint32_t cpu_threads,
                                           LegacyAccessPattern pattern,
                                           TouchMode touch_mode,
                                           uint64_t random_seed,
@@ -358,7 +361,7 @@ namespace
         {
             // GPU already wrote in warm_memory, CPU now reads
             double a0 = now_us();
-            bench::data_t checksum = cpu_read_gpu_written(data, n);
+            bench::data_t checksum = cpu_read_gpu_written(data, n, cpu_threads);
             double a1 = now_us();
             *access_time_us = a1 - a0;
             return checksum;
@@ -371,7 +374,8 @@ namespace
                 pattern,
                 touch_mode,
                 random_seed,
-                access_time_us);
+                access_time_us,
+                cpu_threads);
         }
 
         if (device == AccessDevice::GPU)
@@ -448,11 +452,12 @@ namespace
         std::cout << "  "
                   << allocator_to_string(exp.allocator) << ","
                   << device_to_string(access_device_for_case(exp)) << ","
+                  << "cpu_threads=" << exp.cpu_threads << ","
                   << pattern_to_string(legacy_pattern) << ","
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
                   << size_label(exp.size_bytes) << ","
-                  << "seed=" << exp.random_seed
+                  << "seed=" << exp.random_seed << ","
                   << "\n";
     }
 
@@ -563,7 +568,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
         GPULaunchConfig gpu_config = make_optional_gpu_config(device);
 
         /* OPT: WARM ITERS */
-        warm_memory(data, size.n_elements, device, touch_mode, gpu_config, legacy_pattern);
+        warm_memory(data, size.n_elements, device, touch_mode, gpu_config, legacy_pattern, exp.cpu_threads);
 
         /* PREFETCHING (only with cudaMallocManaged) */
         if (exp.allocator == MemAllocator::CudaMallocManaged)
@@ -579,6 +584,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
             data,
             size.n_elements,
             device,
+            exp.cpu_threads,
             legacy_pattern,
             touch_mode,
             exp.random_seed,

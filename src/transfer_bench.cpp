@@ -102,7 +102,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
         // ------------------------------------------------------------
         // Prepare source data outside measured transfer time
         // ------------------------------------------------------------
-        cpu_sequential_write(host_src, n);
+        cpu_sequential_write(host_src, n, 1);
 
         GPULaunchConfig gpu_config = make_gpu_launch_config();
 
@@ -135,7 +135,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
             result.access_time_us = result.d2h_time_us;
 
             // Checksum outside measured transfer time
-            result.checksum = cpu_sequential_read(host_dst, n);
+            result.checksum = cpu_sequential_read(host_dst, n, 1);
         }
         else if (pattern == LegacyAccessPattern::TransferRoundTrip)
         {
@@ -154,7 +154,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
             result.access_time_us = result.h2d_time_us + result.d2h_time_us;
 
             // Checksum outside measured transfer time
-            result.checksum = cpu_sequential_read(host_dst, n);
+            result.checksum = cpu_sequential_read(host_dst, n, 1);
         }
 
         result.bandwidth_gb_s = compute_transfer_bandwidth_gb_s(

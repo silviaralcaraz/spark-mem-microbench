@@ -17,6 +17,7 @@ Microbenchmarks for studying memory behavior on NVIDIA DGX Spark / unified-memor
 - Access orders and operations:
   - sequential read/write
   - random read/write with deterministic shuffled permutations
+- CPU thread-count sweeps for CPU-consuming experiments using OpenMP.
 - Managed-memory policies:
   - no prefetch
   - prefetch to CPU
@@ -63,6 +64,16 @@ Run one mode:
 MODE=single_device ./scripts/run_microbench.sh
 MODE=producer_consumer ./scripts/run_microbench.sh
 MODE=explicit_copy ./scripts/run_microbench.sh
+```
+
+Run a CPU-thread sweep for CPU single-device accesses:
+
+```bash
+OMP_PLACES=cores OMP_PROC_BIND=close OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential,random ACCESS_OP=read,write \
+CPU_THREADS=1,10,20 SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8GiB \
+WARMUP=1 REPETITIONS=3 \
+./scripts/run_microbench.sh
 ```
 
 Small smoke campaign with plots for small sizes:

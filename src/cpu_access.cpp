@@ -1,25 +1,30 @@
 #include "cpu_access.hpp"
 
-bench::data_t cpu_sequential_write(bench::data_t *data, size_t n)
+bench::data_t cpu_sequential_write(bench::data_t *data, size_t n, uint32_t cpu_threads)
 {
     bench::data_t checksum = 0;
+    const auto signed_n = static_cast<std::int64_t>(n);
 
-    for (size_t i = 0; i < n; ++i)
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t i = 0; i < signed_n; ++i)
     {
-        data[i] = static_cast<bench::data_t>(i + 1);
-        checksum += data[i];
+        const auto idx = static_cast<size_t>(i);
+        data[idx] = static_cast<bench::data_t>(idx + 1);
+        checksum += data[idx];
     }
 
     return checksum;
 }
 
-bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n)
+bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n, uint32_t cpu_threads)
 {
     bench::data_t checksum = 0;
+    const auto signed_n = static_cast<std::int64_t>(n);
 
-    for (size_t i = 0; i < n; ++i)
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t i = 0; i < signed_n; ++i)
     {
-        checksum += data[i];
+        checksum += data[static_cast<size_t>(i)];
     }
 
     return checksum;
@@ -27,12 +32,16 @@ bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n)
 
 bench::data_t cpu_random_read(
     const bench::data_t *data,
-    const std::vector<bench::index_t> &indices)
+    const std::vector<bench::index_t> &indices,
+    uint32_t cpu_threads)
 {
     bench::data_t checksum = 0;
+    const auto count = static_cast<std::int64_t>(indices.size());
 
-    for (bench::index_t idx : indices)
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t pos = 0; pos < count; ++pos)
     {
+        const size_t idx = indices[static_cast<size_t>(pos)];
         checksum += data[idx];
     }
 
@@ -41,13 +50,17 @@ bench::data_t cpu_random_read(
 
 bench::data_t cpu_random_write(
     bench::data_t *data,
-    const std::vector<bench::index_t> &indices)
+    const std::vector<bench::index_t> &indices,
+    uint32_t cpu_threads)
 {
     bench::data_t checksum = 0;
+    const auto count = static_cast<std::int64_t>(indices.size());
 
     // Collision-free random write: each shuffled index is written exactly once.
-    for (bench::index_t idx : indices)
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t pos = 0; pos < count; ++pos)
     {
+        const bench::index_t idx = indices[static_cast<size_t>(pos)];
         data[idx] = static_cast<bench::data_t>(idx) + 1;
         checksum += data[idx];
     }
@@ -72,15 +85,17 @@ std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed)
     return indices;
 }
 
-bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n)
+bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n, uint32_t cpu_threads)
 {
     // Read data that was previously written by GPU
     // Operation is identical to sequential_read
     bench::data_t checksum = 0;
+    const auto signed_n = static_cast<std::int64_t>(n);
 
-    for (size_t i = 0; i < n; ++i)
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t i = 0; i < signed_n; ++i)
     {
-        checksum += data[i];
+        checksum += data[static_cast<size_t>(i)];
     }
 
     return checksum;

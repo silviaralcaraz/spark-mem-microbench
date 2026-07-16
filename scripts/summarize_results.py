@@ -125,6 +125,9 @@ def main() -> None:
     if "experiment_mode" in df.columns:
         group_cols.append("experiment_mode")
 
+    if "cpu_threads" in df.columns:
+        group_cols.append("cpu_threads")
+
     group_cols.extend([
         "allocator",
         "access_device",

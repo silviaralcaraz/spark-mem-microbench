@@ -41,6 +41,7 @@ LARGE_ONLY="${LARGE_ONLY:-1}"
 MODE="${MODE:-single_device}"
 ALLOCATOR="${ALLOCATOR:-all}"
 DEVICE="${DEVICE:-all}"
+CPU_THREADS="${CPU_THREADS:-1}"
 ACCESS_PATTERN="${ACCESS_PATTERN:-all}"
 ACCESS_OP="${ACCESS_OP:-all}"
 PRODUCER="${PRODUCER:-all}"
@@ -67,6 +68,38 @@ MANAGED_GPU_FILE="${RUN_DIR}/managed_gpu_summary.csv"
 
 mkdir -p "${RUN_DIR}"
 
+has_cpu_thread_sweep()
+{
+    local csv_file="$1"
+
+    [[ -f "${csv_file}" ]] || return 1
+
+    awk -F, '
+        NR == 1 {
+            for (i = 1; i <= NF; ++i) {
+                if ($i == "cpu_threads") {
+                    col = i
+                }
+            }
+            if (col == 0) {
+                exit 1
+            }
+            next
+        }
+        col > 0 && ($col + 0) > 0 {
+            seen[$col + 0] = 1
+        }
+        END {
+            count = 0
+            for (value in seen) {
+                ++count
+            }
+            exit(count > 1 ? 0 : 1)
+        }
+    ' "${csv_file}"
+}
+
+
 echo "============================================================"
 echo " CUDA Memory Benchmark"
 echo "============================================================"
@@ -85,6 +118,7 @@ echo
 echo "Mode:             ${MODE}"
 echo "Allocator:        ${ALLOCATOR}"
 echo "Device:           ${DEVICE}"
+echo "CPU threads:      ${CPU_THREADS}"
 echo "Access pattern:   ${ACCESS_PATTERN}"
 echo "Access op:        ${ACCESS_OP}"
 echo "Producer:         ${PRODUCER}"
@@ -116,6 +150,7 @@ fi
 BENCH_CMD=(
     "${BENCHMARK_BIN}"
     --mode "${MODE}"
+    --cpu-threads "${CPU_THREADS}"
     --allocator "${ALLOCATOR}"
     --size "${SIZE}"
     --warmup "${WARMUP}"
@@ -240,6 +275,10 @@ single_device_time_patterns()
     echo "mode=${MODE}"
     echo "allocator=${ALLOCATOR}"
     echo "device=${DEVICE}"
+    echo "cpu_threads=${CPU_THREADS}"
+    echo "omp_places=${OMP_PLACES:-}"
+    echo "omp_proc_bind=${OMP_PROC_BIND:-}"
+    echo "omp_dynamic=${OMP_DYNAMIC:-}"
     echo "access_pattern=${ACCESS_PATTERN}"
     echo "access_op=${ACCESS_OP}"
     echo "producer=${PRODUCER}"
@@ -369,6 +408,16 @@ esac
 
 # Optional focused single-device plots, only if the scripts exist.
 if [[ "${MODE}" == "single_device" || "${MODE}" == "all" ]]; then
+if [[ -f "${PROJECT_ROOT}/scripts/plot_cpu_threads.py" ]] && has_cpu_thread_sweep "${SUMMARY_FILE}"; then
+    python3 "${PROJECT_ROOT}/scripts/plot_cpu_threads.py" \
+        --input "${SUMMARY_FILE}" \
+        --output-dir "${RUN_DIR}/plots/multithreading" \
+        | tee "${RUN_DIR}/plot_cpu_threads_stdout.log"
+else
+    echo "Skipping CPU multithreading plots: cpu_threads sweep not found." \
+        | tee "${RUN_DIR}/plot_cpu_threads_stdout.log"
+fi
+
 if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then
     for PLOT_SIZE in 256MiB 1GiB 2GiB 4GiB 8GiB; do
         python3 "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" \

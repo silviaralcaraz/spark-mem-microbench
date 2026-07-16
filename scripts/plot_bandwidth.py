@@ -53,8 +53,14 @@ def should_show_column(df: pd.DataFrame, column: str) -> bool:
     return False
 
 
+def label_value(row: pd.Series, column: str) -> str:
+    if column == "cpu_threads":
+        return f"threads={int(row[column])}"
+    return str(row[column])
+
+
 def label_for_row(row: pd.Series, label_cols: list[str]) -> str:
-    parts = [str(row[column]) for column in label_cols]
+    parts = [label_value(row, column) for column in label_cols]
     return " | ".join(parts) if parts else "measurement"
 
 
@@ -83,6 +89,28 @@ def title_for_plot(pattern: str, device: str | None = None) -> str:
     if device is None:
         return f"Bandwidth - {pretty_pattern}"
     return f"Bandwidth - {device} {pretty_pattern}"
+
+def should_show_cpu_threads(df):
+    if "cpu_threads" not in df.columns:
+        return False
+    values = sorted({
+        int(v) for v in df["cpu_threads"].dropna().unique()
+        if int(v) > 0
+    })
+    return len(values) > 1
+
+
+def bandwidth_label_cols(df: pd.DataFrame, candidate_cols: list[str]) -> list[str]:
+    label_cols: list[str] = ["allocator"]
+
+    for column in candidate_cols:
+        if should_show_column(df, column):
+            label_cols.append(column)
+
+    if should_show_cpu_threads(df):
+        label_cols.append("cpu_threads")
+
+    return label_cols
 
 
 def plot_bandwidth_group(
@@ -131,11 +159,10 @@ def plot_single_device_bandwidth(summary: pd.DataFrame, output_dir: Path) -> Non
         return
 
     for (device, pattern), group_df in summary.groupby(["access_device", "access_pattern"]):
-        label_cols = ["allocator"]
-
-        for column in ["touch_mode", "managed_policy"]:
-            if should_show_column(group_df, column):
-                label_cols.append(column)
+        label_cols = bandwidth_label_cols(
+            group_df,
+            ["touch_mode", "managed_policy"],
+        )
 
         output_file = output_dir / (
             f"bandwidth_{sanitize_filename(str(device).lower())}_"
@@ -152,11 +179,10 @@ def plot_single_device_bandwidth(summary: pd.DataFrame, output_dir: Path) -> Non
 
 def plot_default_bandwidth(summary: pd.DataFrame, output_dir: Path) -> None:
     for pattern, pattern_df in summary.groupby("access_pattern"):
-        label_cols = ["allocator"]
-
-        for column in ["access_device", "touch_mode", "managed_policy"]:
-            if should_show_column(pattern_df, column):
-                label_cols.append(column)
+        label_cols = bandwidth_label_cols(
+            pattern_df,
+            ["access_device", "touch_mode", "managed_policy"],
+        )
 
         output_file = output_dir / f"bandwidth_{sanitize_filename(pattern)}.png"
 
@@ -265,6 +291,9 @@ def main() -> None:
 
     if "random_seed" in df.columns:
         group_cols.append("random_seed")
+
+    if "cpu_threads" in df.columns:
+        group_cols.append("cpu_threads")
 
     summary = (
         df.groupby(group_cols)

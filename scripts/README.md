@@ -118,6 +118,21 @@ REPETITIONS=1 \
 ./scripts/run_microbench.sh
 ```
 
+CPU-thread sweep for CPU accesses:
+
+```bash
+OMP_PLACES=cores OMP_PROC_BIND=close OMP_DYNAMIC=false \
+MODE=single_device \
+DEVICE=cpu \
+ACCESS_PATTERN=sequential,random \
+ACCESS_OP=read,write \
+CPU_THREADS=1,10,20 \
+SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8GiB \
+WARMUP=1 \
+REPETITIONS=3 \
+./scripts/run_microbench.sh
+```
+
 One producer-consumer campaign:
 
 ```bash
@@ -157,6 +172,47 @@ RANDOM_SEED      deterministic random-access seed
 DRY_RUN          1 previews the expanded campaign without running kernels
 VERBOSE          1 prints detailed benchmark progress
 LARGE_ONLY       1 plots only sizes >= 16MiB, 0 plots all sizes
+CPU_THREADS      CPU worker thread counts for CPU-consuming cases, e.g. 1 or 1,10,20
+```
+
+OpenMP controls for CPU-thread sweeps:
+
+```text
+OMP_PLACES       recommended: cores
+OMP_PROC_BIND    recommended: close or true
+OMP_DYNAMIC      recommended: false
+GOMP_CPU_AFFINITY optional GCC/libgomp CPU affinity list
+```
+
+On the tested DGX Spark system, `lscpu -e` reports this CPU mapping:
+
+```text
+A725 CPUs: 0-4,10-14
+X925 CPUs: 5-9,15-19
+```
+
+Example single-core affinity checks:
+
+```bash
+GOMP_CPU_AFFINITY="10" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential ACCESS_OP=read CPU_THREADS=1 \
+./scripts/run_microbench.sh  # A725
+
+GOMP_CPU_AFFINITY="19" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential ACCESS_OP=read CPU_THREADS=1 \
+./scripts/run_microbench.sh  # X925
+```
+
+Example cluster sweeps:
+
+```bash
+GOMP_CPU_AFFINITY="0 1 2 3 4 10 11 12 13 14" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu CPU_THREADS=10 \
+./scripts/run_microbench.sh
+
+GOMP_CPU_AFFINITY="5 6 7 8 9 15 16 17 18 19" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu CPU_THREADS=10 \
+./scripts/run_microbench.sh
 ```
 
 Single-device filters:
@@ -216,6 +272,7 @@ Raw benchmark CSVs include:
 
 ```text
 experiment_mode
+cpu_threads
 allocator
 access_device
 access_pattern
@@ -230,6 +287,8 @@ memory metadata columns
 ```
 
 The `experiment_mode` column is the preferred way to identify the experiment family.
+
+`cpu_threads` records the CPU worker thread count for CPU-consuming cases. A value of `0` means the thread-count dimension is not applicable, for example GPU-consuming or explicit-copy cases.
 
 `access_pattern` still carries the specific operation label used by the current executor and plots:
 
@@ -317,6 +376,18 @@ python3 scripts/plot_cross_device.py \
   --output-dir results/<run>/plots/cross_device \
   --mode producer_consumer
 ```
+
+CPU multithreading heatmaps:
+
+```bash
+python3 scripts/plot_cpu_threads.py \
+  --input results/<run>/summary_memory_bench.csv \
+  --output-dir results/<run>/plots/multithreading
+```
+
+The script generates raw-bandwidth and speedup heatmaps for CPU single-device thread sweeps. Reads use a `2x2` allocator layout. Writes use one row per allocator and columns for `warm`, `cold`, and `prefetch` where those cases exist. Speedup is normalized against `cpu_threads=1`.
+
+`run_microbench.sh` and `plot_data.sh` call this script automatically for `single_device` or `all` mode only when `summary_memory_bench.csv` contains more than one distinct nonzero `cpu_threads` value.
 
 Managed-memory focused inspection:
 

@@ -8,7 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-find_package(CUDAToolkit REQUIRED)
+find_package(CUDAToolkit REQUIRED) # GPU kernels
+find_package(OpenMP REQUIRED) # CPU multithreading
 
 add_library(cuda_memory_bench_core
     src/bench_config.cpp
@@ -29,6 +30,7 @@ target_include_directories(cuda_memory_bench_core PUBLIC
 
 target_link_libraries(cuda_memory_bench_core PUBLIC
     CUDA::cudart
+    OpenMP::OpenMP_CXX
 )
 
 target_compile_options(cuda_memory_bench_core PRIVATE
