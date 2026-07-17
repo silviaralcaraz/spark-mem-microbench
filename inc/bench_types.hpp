@@ -72,23 +72,6 @@ enum class ManagedPolicy
     PrefetchToGPU
 };
 
-
-
-
-//TODO: remove
-enum class LegacyAccessPattern
-{
-    SequentialWrite,
-    SequentialRead,
-    RandomRead,
-    RandomWrite,
-    TransferH2D,
-    TransferD2H,
-    TransferRoundTrip,
-    CrossDevice_CPUWrite_GPURead,    // CPU writes, GPU reads
-    CrossDevice_GPUWrite_CPURead    // GPU writes, CPU reads
-};
-
 struct SparkMemoryInfo
 {
     long mem_available_kb = -1;

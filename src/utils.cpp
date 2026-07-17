@@ -47,33 +47,6 @@ std::string device_to_string(AccessDevice device)
     return "unknown";
 }
 
-std::string pattern_to_string(LegacyAccessPattern pattern)
-{
-    switch (pattern)
-    {
-    case LegacyAccessPattern::SequentialWrite:
-        return "sequential_write";
-    case LegacyAccessPattern::SequentialRead:
-        return "sequential_read";
-    case LegacyAccessPattern::RandomRead:
-        return "random_read";
-    case LegacyAccessPattern::RandomWrite:
-        return "random_write";
-    case LegacyAccessPattern::TransferH2D:
-        return "copy_h2d";
-    case LegacyAccessPattern::TransferD2H:
-        return "copy_d2h";
-    case LegacyAccessPattern::TransferRoundTrip:
-        return "copy_roundtrip";
-    case LegacyAccessPattern::CrossDevice_CPUWrite_GPURead:
-        return "cross_device_cpu_write_gpu_read";
-    case LegacyAccessPattern::CrossDevice_GPUWrite_CPURead:
-        return "cross_device_gpu_write_cpu_read";
-    }
-
-    return "unknown";
-}
-
 std::string touch_mode_to_string(TouchMode mode)
 {
     switch (mode)
@@ -139,63 +112,4 @@ bool is_valid_combination(MemAllocator allocator, AccessDevice device)
     }
 
     return true;
-}
-
-bool is_valid_managed_policy(MemAllocator allocator,
-                             AccessDevice device,
-                             ManagedPolicy policy,
-                             LegacyAccessPattern access_pattern)
-{
-    if (allocator != MemAllocator::CudaMallocManaged)
-    {
-        return policy == ManagedPolicy::NoPrefetch;
-    }
-
-    if (access_pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead ||
-        access_pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
-    {
-        return policy == ManagedPolicy::NoPrefetch;
-    }
-
-    if (policy == ManagedPolicy::NoPrefetch)
-    {
-        return true;
-    }
-
-    if (policy == ManagedPolicy::PrefetchToCPU)
-    {
-        return device == AccessDevice::CPU;
-    }
-
-    if (policy == ManagedPolicy::PrefetchToGPU)
-    {
-        return device == AccessDevice::GPU;
-    }
-
-    return false;
-}
-
-bool is_valid_touch_pattern(LegacyAccessPattern pattern, TouchMode touch_mode)
-{
-    if (touch_mode == TouchMode::Cold &&
-        (pattern == LegacyAccessPattern::SequentialRead ||
-         pattern == LegacyAccessPattern::RandomRead)) // Reads are always warm (data must be written first)
-    {
-        return false;
-    }
-
-    return true;
-}
-
-bool is_transfer_pattern(LegacyAccessPattern pattern)
-{
-    return pattern == LegacyAccessPattern::TransferH2D ||
-           pattern == LegacyAccessPattern::TransferD2H ||
-           pattern == LegacyAccessPattern::TransferRoundTrip;
-}
-
-bool is_cross_device_pattern(LegacyAccessPattern pattern)
-{
-    return pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead ||
-           pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead;
 }
