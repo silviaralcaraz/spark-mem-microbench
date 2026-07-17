@@ -43,15 +43,6 @@ struct ExplicitCopySpec
     CopyDirection direction;
 };
 
-struct PatternCompatibilityFilter
-{
-    ExperimentMode mode;
-    AccessPattern access_pattern{};
-    AccessOp access_op{};
-    CopyDirection copy_direction{};
-    AccessDevice producer{};
-    AccessDevice consumer{};
-};
 
 /* Struct which contains the experiment info */
 struct ExperimentCase
@@ -74,7 +65,6 @@ std::vector<ExperimentMode> default_modes();
 std::vector<AccessPattern> default_access_patterns();
 std::vector<AccessOp> default_access_ops();
 std::vector<CopyDirection> default_copy_directions();
-std::vector<PatternCompatibilityFilter> default_patterns();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
 
@@ -139,8 +129,6 @@ struct BenchmarkConfig
         CopyDirection::RoundTrip};
     bool copy_direction_filter_set = false;
 
-    std::vector<PatternCompatibilityFilter> patterns = default_patterns();
-    bool pattern_filter_set = false;
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,
@@ -196,7 +184,6 @@ AccessOp parse_access_op(const std::string &value);
 CopyDirection parse_copy_direction(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
-PatternCompatibilityFilter parse_access_pattern(const std::string &value); // compatibility parser
 TouchMode parse_touch_mode(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
@@ -209,7 +196,6 @@ std::vector<AccessOp> parse_access_op_list(const std::string &value);
 std::vector<CopyDirection> parse_copy_direction_list(const std::string &value);
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
 std::vector<AccessDevice> parse_device_list(const std::string &value);
-std::vector<PatternCompatibilityFilter> parse_pattern_list(const std::string &value); // compatibility parser
 std::vector<TouchMode> parse_touch_list(const std::string &value);
 std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
 std::vector<size_t> parse_size_list(const std::string &value);

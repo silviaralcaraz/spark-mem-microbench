@@ -52,8 +52,6 @@ MANAGED_POLICY="${MANAGED_POLICY:-all}"
 SIZE="${SIZE:-all}"
 DATA_TYPE="${DATA_TYPE:-int64}"
 
-# Pattern alias compatibility: only pass --pattern when explicitly requested.
-PATTERN="${PATTERN:-all}"
 
 CAMPAIGN_NAME="${CAMPAIGN_NAME:-${MODE}}"
 if [[ -n "${RESULTS_DIR:-}" ]]; then
@@ -126,7 +124,6 @@ echo "Consumer:         ${CONSUMER}"
 echo "Copy direction:   ${COPY_DIRECTION}"
 echo "Touch:            ${TOUCH}"
 echo "Managed policy:   ${MANAGED_POLICY}"
-echo "Pattern alias:    ${PATTERN}"
 echo "Size:             ${SIZE}"
 echo "Data type:        ${DATA_TYPE}"
 echo
@@ -200,9 +197,6 @@ case "${MODE}" in
         ;;
 esac
 
-if [[ "${PATTERN}" != "all" ]]; then
-    BENCH_CMD+=(--pattern "${PATTERN}")
-fi
 
 if [[ "${DRY_RUN}" == "1" ]]; then
     BENCH_CMD+=(--dry-run)
@@ -286,7 +280,6 @@ single_device_time_patterns()
     echo "copy_direction=${COPY_DIRECTION}"
     echo "touch=${TOUCH}"
     echo "managed_policy=${MANAGED_POLICY}"
-    echo "pattern_alias=${PATTERN}"
     echo "size=${SIZE}"
     echo "data_type=${DATA_TYPE}"
     echo

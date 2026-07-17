@@ -116,19 +116,6 @@ std::vector<CopyDirection> default_copy_directions()
         CopyDirection::RoundTrip};
 }
 
-std::vector<PatternCompatibilityFilter> default_patterns()
-{
-    return {
-        {ExperimentMode::SingleDevice, AccessPattern::Sequential, AccessOp::Write},
-        {ExperimentMode::SingleDevice, AccessPattern::Sequential, AccessOp::Read},
-        {ExperimentMode::SingleDevice, AccessPattern::Random, AccessOp::Read},
-        {ExperimentMode::SingleDevice, AccessPattern::Random, AccessOp::Write},
-        {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::H2D},
-        {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::D2H},
-        {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::RoundTrip},
-        {ExperimentMode::ProducerConsumer, AccessPattern::Sequential, AccessOp::Read, CopyDirection{}, AccessDevice::CPU, AccessDevice::GPU},
-        {ExperimentMode::ProducerConsumer, AccessPattern::Sequential, AccessOp::Read, CopyDirection{}, AccessDevice::GPU, AccessDevice::CPU}};
-}
 
 std::vector<TouchMode> default_touch_modes()
 {
@@ -323,78 +310,6 @@ AccessDevice parse_access_device(const std::string &value)
         ". Valid values: cpu, gpu");
 }
 
-PatternCompatibilityFilter parse_access_pattern(const std::string &value)
-{
-    std::string v = to_lower(trim(value));
-
-    if (v == "sequential_write" ||
-        v == "seq_write" ||
-        v == "write")
-    {
-        return {ExperimentMode::SingleDevice, AccessPattern::Sequential, AccessOp::Write};
-    }
-
-    if (v == "sequential_read" ||
-        v == "seq_read" ||
-        v == "read")
-    {
-        return {ExperimentMode::SingleDevice, AccessPattern::Sequential, AccessOp::Read};
-    }
-
-    if (v == "random_read" ||
-        v == "rand_read" ||
-        v == "random")
-    {
-        return {ExperimentMode::SingleDevice, AccessPattern::Random, AccessOp::Read};
-    }
-
-    if (v == "random_write" ||
-        v == "rand_write")
-    {
-        return {ExperimentMode::SingleDevice, AccessPattern::Random, AccessOp::Write};
-    }
-
-    if (v == "transfer_h2d" ||
-        v == "h2d" ||
-        v == "host_to_device")
-    {
-        return {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::H2D};
-    }
-
-    if (v == "transfer_d2h" ||
-        v == "d2h" ||
-        v == "device_to_host")
-    {
-        return {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::D2H};
-    }
-
-    if (v == "transfer_roundtrip" ||
-        v == "roundtrip" ||
-        v == "h2d_d2h")
-    {
-        return {ExperimentMode::ExplicitCopy, AccessPattern{}, AccessOp{}, CopyDirection::RoundTrip};
-    }
-
-    if (v == "cross_device_cpu_write_gpu_read" ||
-        v == "cpu_write_gpu_read" ||
-        v == "cw_gr")
-    {
-        return {ExperimentMode::ProducerConsumer, AccessPattern::Sequential, AccessOp::Read, CopyDirection{}, AccessDevice::CPU, AccessDevice::GPU};
-    }
-
-    if (v == "cross_device_gpu_write_cpu_read" ||
-        v == "gpu_write_cpu_read" ||
-        v == "gw_cr")
-    {
-        return {ExperimentMode::ProducerConsumer, AccessPattern::Sequential, AccessOp::Read, CopyDirection{}, AccessDevice::GPU, AccessDevice::CPU};
-    }
-
-    throw std::runtime_error(
-        "Invalid access pattern: " + value +
-        ". Valid values: sequential_write, sequential_read, random_read, random_write, "
-        "transfer_h2d, transfer_d2h, transfer_roundtrip, "
-        "cross_device_cpu_write_gpu_read, cross_device_gpu_write_cpu_read");
-}
 
 TouchMode parse_touch_mode(const std::string &value)
 {
@@ -658,22 +573,6 @@ std::vector<uint32_t> parse_cpu_threads_list(const std::string &value)
     return result;
 }
 
-std::vector<PatternCompatibilityFilter> parse_pattern_list(const std::string &value)
-{
-    if (is_all_token(value))
-    {
-        return default_patterns();
-    }
-
-    std::vector<PatternCompatibilityFilter> result;
-
-    for (const std::string &item : split_csv_list(value))
-    {
-        result.push_back(parse_access_pattern(item));
-    }
-
-    return result;
-}
 
 std::vector<TouchMode> parse_touch_list(const std::string &value)
 {
@@ -832,25 +731,6 @@ void print_help(const char *program_name)
         << "        d2h\n"
         << "        roundtrip\n"
         << "\n"
-        << "  --pattern <all|list>\n"
-        << "      Compatibility alias translated into clean filters. Valid values:\n"
-        << "        sequential_write\n"
-        << "        sequential_read\n"
-        << "        random_read\n"
-        << "        random_write\n"
-        << "        transfer_h2d\n"
-        << "        transfer_d2h\n"
-        << "        transfer_roundtrip\n"
-        << "        cross_device_cpu_write_gpu_read\n"
-        << "        cross_device_gpu_write_cpu_read\n"
-        << "      Aliases:\n"
-        << "        write, read, random, rand_write, h2d, d2h, roundtrip, cw_gr, gw_cr\n"
-        << "      Examples:\n"
-        << "        --pattern all\n"
-        << "        --pattern sequential_write\n"
-        << "        --pattern sequential_read,random_read,random_write\n"
-        << "        --pattern transfer_h2d,transfer_d2h,transfer_roundtrip\n"
-        << "\n"
         << "  --touch <all|list>\n"
         << "      Valid values:\n"
         << "        cold\n"
@@ -978,10 +858,6 @@ void validate_config(const BenchmarkConfig &config)
         throw std::runtime_error("at least one copy direction is required");
     }
 
-    if (config.patterns.empty())
-    {
-        throw std::runtime_error("at least one access pattern is required");
-    }
     if (config.touch_modes.empty())
     {
         throw std::runtime_error("at least one touch mode is required");
@@ -1082,11 +958,6 @@ BenchmarkConfig parse_args(int argc, char **argv)
             config.copy_directions = parse_copy_direction_list(require_value(arg));
             config.copy_direction_filter_set = true;
         }
-        else if (arg == "--pattern")
-        {
-            config.patterns = parse_pattern_list(require_value(arg));
-            config.pattern_filter_set = true;
-        }
         else if (arg == "--touch")
         {
             config.touch_modes = parse_touch_list(require_value(arg));
@@ -1142,51 +1013,6 @@ static bool mode_enabled(const BenchmarkConfig &config, ExperimentMode mode)
     return std::find(config.modes.begin(), config.modes.end(), mode) != config.modes.end();
 }
 
-static bool pattern_filter_matches_case(const PatternCompatibilityFilter &filter, const ExperimentCase &exp)
-{
-    if (filter.mode != exp.mode)
-    {
-        return false;
-    }
-
-    if (exp.mode == ExperimentMode::SingleDevice)
-    {
-        return filter.access_pattern == exp.single_device.pattern &&
-               filter.access_op == exp.single_device.op;
-    }
-
-    if (exp.mode == ExperimentMode::ProducerConsumer)
-    {
-        return filter.producer == exp.producer_consumer.producer &&
-               filter.consumer == exp.producer_consumer.consumer &&
-               filter.access_pattern == exp.producer_consumer.consumer_pattern;
-    }
-
-    if (exp.mode == ExperimentMode::ExplicitCopy)
-    {
-        return filter.copy_direction == exp.explicit_copy.direction;
-    }
-
-    return false;
-}
-
-static bool pattern_filters_allow_case(const BenchmarkConfig &config, const ExperimentCase &exp)
-{
-    if (!config.pattern_filter_set)
-    {
-        return true;
-    }
-
-    for (const PatternCompatibilityFilter &filter : config.patterns)
-    {
-        if (pattern_filter_matches_case(filter, exp))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
 
 static bool is_valid_touch_for_access(AccessOp op, TouchMode touch_mode)
 {
@@ -1267,10 +1093,6 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                         TouchMode::Warm,
                         ManagedPolicy::NoPrefetch};
 
-                    if (!pattern_filters_allow_case(config, candidate))
-                    {
-                        continue;
-                    }
 
                     for (TouchMode touch_mode : config.touch_modes)
                     {
@@ -1360,10 +1182,6 @@ static void generate_producer_consumer_cases(
             candidate.mode = ExperimentMode::ProducerConsumer;
             candidate.producer_consumer = spec;
 
-            if (!pattern_filters_allow_case(config, candidate))
-            {
-                continue;
-            }
 
             for (size_t size : config.sizes)
             {
@@ -1398,10 +1216,6 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
         candidate.mode = ExperimentMode::ExplicitCopy;
         candidate.explicit_copy = {direction};
 
-        if (!pattern_filters_allow_case(config, candidate))
-        {
-            continue;
-        }
 
         for (size_t size : config.sizes)
         {

@@ -100,4 +100,4 @@ results/<timestamp>-campaign/
 
 Use `CAMPAIGN_NAME=<name>` to replace the default `campaign` suffix.
 
-See [scripts/README.md](scripts/README.md) for detailed workflow, clean filters, plotting commands, and `PATTERN` alias compatibility notes.
+See [scripts/README.md](scripts/README.md) for detailed workflow, clean filters, and plotting commands.
