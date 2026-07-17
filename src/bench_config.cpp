@@ -1395,61 +1395,73 @@ static std::vector<uint32_t> cpu_thread_options_for_consumer(const BenchmarkConf
  */
 static void generate_single_device_cases(const BenchmarkConfig &config, std::vector<ExperimentCase> &cases)
 {
-    const std::vector<LegacyAccessPattern> patterns = single_device_patterns_for_config(config);
-
     for (MemAllocator allocator : config.allocators)
     {
         for (AccessDevice device : config.devices)
         {
-            for (LegacyAccessPattern pattern : patterns)
+            if (!is_valid_combination(allocator, device))
+                continue;
+
+            for (AccessPattern pattern : config.access_patterns)
             {
-                if (!is_legacy_single_device_pattern(pattern))
-                    continue;
-
-                if (!legacy_single_device_pattern_allowed_by_clean_filters(config, pattern))
-                    continue;
-
-                if (!is_valid_combination(allocator, device))
-                    continue;
-
-                for (TouchMode touch_mode : config.touch_modes)
+                for (AccessOp op : config.access_ops)
                 {
-                    if (!is_valid_touch_pattern(pattern, touch_mode))
-                        continue;
+                    ExperimentCase candidate{};
+                    candidate.mode = ExperimentMode::SingleDevice;
+                    candidate.single_device = {
+                        device,
+                        pattern,
+                        op,
+                        TouchMode::Warm,
+                        ManagedPolicy::NoPrefetch};
 
-                    for (ManagedPolicy managed_policy : config.managed_policies)
+                    const LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(candidate);
+
+                    if (config.pattern_filter_set &&
+                        std::find(config.patterns.begin(), config.patterns.end(), legacy_pattern) == config.patterns.end())
                     {
-                        if (!is_valid_managed_policy(allocator, device, managed_policy, pattern))
+                        continue;
+                    }
+
+                    for (TouchMode touch_mode : config.touch_modes)
+                    {
+                        if (!is_valid_touch_pattern(legacy_pattern, touch_mode))
                             continue;
 
-                        // Handle prefetch + warm touch rule:
-                        // If warm touch AND has prefetch policy, only use NoPrefetch
-                        if (touch_mode == TouchMode::Warm &&
-                            (managed_policy == ManagedPolicy::PrefetchToCPU ||
-                             managed_policy == ManagedPolicy::PrefetchToGPU))
+                        for (ManagedPolicy managed_policy : config.managed_policies)
                         {
-                            continue; // Skip prefetch with warm touch -> the data was already touched!
-                        }
+                            if (!is_valid_managed_policy(allocator, device, managed_policy, legacy_pattern))
+                                continue;
 
-                        for (size_t size : config.sizes)
-                        {
-                            for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, device))
+                            // Handle prefetch + warm touch rule:
+                            // If warm touch AND has prefetch policy, only use NoPrefetch.
+                            if (touch_mode == TouchMode::Warm &&
+                                (managed_policy == ManagedPolicy::PrefetchToCPU ||
+                                 managed_policy == ManagedPolicy::PrefetchToGPU))
                             {
-                                ExperimentCase exp{};
-                                exp.mode = ExperimentMode::SingleDevice;
-                                exp.allocator = allocator;
-                                exp.size_bytes = size;
-                                exp.random_seed = config.random_seed;
-                                exp.cpu_threads = cpu_threads;
+                                continue;
+                            }
 
-                                exp.single_device = {
-                                    device,
-                                    access_pattern_from_legacy(pattern),
-                                    access_op_from_legacy(pattern),
-                                    touch_mode,
-                                    managed_policy};
+                            for (size_t size : config.sizes)
+                            {
+                                for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, device))
+                                {
+                                    ExperimentCase exp{};
+                                    exp.mode = ExperimentMode::SingleDevice;
+                                    exp.allocator = allocator;
+                                    exp.size_bytes = size;
+                                    exp.random_seed = config.random_seed;
+                                    exp.cpu_threads = cpu_threads;
 
-                                cases.push_back(exp);
+                                    exp.single_device = {
+                                        device,
+                                        pattern,
+                                        op,
+                                        touch_mode,
+                                        managed_policy};
+
+                                    cases.push_back(exp);
+                                }
                             }
                         }
                     }
@@ -1460,7 +1472,7 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
 }
 
 /**
- * @brief Generate producer-consumer (CPU↔GPU) experiment cases
+ * @brief Generate producer-consumer (CPU<->GPU) experiment cases
  *
  * @param config
  * @param cases
@@ -1469,6 +1481,16 @@ static void generate_producer_consumer_cases(
     const BenchmarkConfig &config,
     std::vector<ExperimentCase> &cases)
 {
+    if (!contains_access_pattern(config.access_patterns, AccessPattern::Sequential))
+    {
+        return;
+    }
+
+    const std::vector<ProducerConsumerSpec> specs = {
+        {AccessDevice::CPU, AccessDevice::GPU, AccessPattern::Sequential},
+        {AccessDevice::GPU, AccessDevice::CPU, AccessPattern::Sequential},
+    };
+
     for (MemAllocator allocator : config.allocators)
     {
         // cudaMalloc cannot be consumed by CPU; malloc remains valid on DGX Spark.
@@ -1477,38 +1499,39 @@ static void generate_producer_consumer_cases(
             continue;
         }
 
-        const std::vector<LegacyAccessPattern> patterns = producer_consumer_patterns_for_config(config);
-
-        for (LegacyAccessPattern pattern : patterns)
+        for (const ProducerConsumerSpec &spec : specs)
         {
-            if (!is_cross_device_pattern(pattern))
-                continue;
-
-            if (!producer_consumer_pattern_allowed_by_filters(config, pattern))
-                continue;
-
-            for (AccessDevice device : config.devices)
+            if (!contains_device(config.producers, spec.producer) ||
+                !contains_device(config.consumers, spec.consumer))
             {
-                // Cross-device: pattern determines valid device
-                if (!is_valid_cross_device_combination(pattern, device))
-                    continue;
+                continue;
+            }
 
-                // Cross-device is always warm and no prefetch
-                for (size_t size : config.sizes)
+            ExperimentCase candidate{};
+            candidate.mode = ExperimentMode::ProducerConsumer;
+            candidate.producer_consumer = spec;
+
+            const LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(candidate);
+
+            if (config.pattern_filter_set &&
+                std::find(config.patterns.begin(), config.patterns.end(), legacy_pattern) == config.patterns.end())
+            {
+                continue;
+            }
+
+            for (size_t size : config.sizes)
+            {
+                for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, spec.consumer))
                 {
-                    for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, device))
-                    {
+                    ExperimentCase exp{};
+                    exp.mode = ExperimentMode::ProducerConsumer;
+                    exp.allocator = allocator;
+                    exp.size_bytes = size;
+                    exp.random_seed = config.random_seed;
+                    exp.cpu_threads = cpu_threads;
+                    exp.producer_consumer = spec;
 
-                        ExperimentCase exp{};
-                        exp.mode = ExperimentMode::ProducerConsumer;
-                        exp.allocator = allocator;
-                        exp.size_bytes = size;
-                        exp.random_seed = config.random_seed;
-                        exp.cpu_threads = cpu_threads;
-                        exp.producer_consumer = producer_consumer_spec_from_legacy(pattern);
-
-                        cases.push_back(exp);
-                    }
+                    cases.push_back(exp);
                 }
             }
         }
@@ -1523,15 +1546,19 @@ static void generate_producer_consumer_cases(
  */
 static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config, std::vector<ExperimentCase> &cases)
 {
-    const std::vector<LegacyAccessPattern> patterns = explicit_copy_patterns_for_config(config);
-
-    for (LegacyAccessPattern pattern : patterns)
+    for (CopyDirection direction : config.copy_directions)
     {
-        if (!is_transfer_pattern(pattern))
-            continue;
+        ExperimentCase candidate{};
+        candidate.mode = ExperimentMode::ExplicitCopy;
+        candidate.explicit_copy = {direction};
 
-        if (!copy_direction_allowed_by_filters(config, copy_direction_from_legacy(pattern)))
+        const LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(candidate);
+
+        if (config.pattern_filter_set &&
+            std::find(config.patterns.begin(), config.patterns.end(), legacy_pattern) == config.patterns.end())
+        {
             continue;
+        }
 
         for (size_t size : config.sizes)
         {
@@ -1540,8 +1567,8 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
             exp.allocator = MemAllocator::CudaMalloc;
             exp.size_bytes = size;
             exp.random_seed = config.random_seed;
-            exp.explicit_copy = {copy_direction_from_legacy(pattern)};
-            exp.cpu_threads = 0; // No CPU threads for explicit copy (only GPU exps)
+            exp.cpu_threads = 0;
+            exp.explicit_copy = {direction};
 
             cases.push_back(exp);
         }
