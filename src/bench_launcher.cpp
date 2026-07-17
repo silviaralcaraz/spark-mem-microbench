@@ -120,26 +120,6 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static LegacyAccessPattern legacy_pattern_for_copy_direction(CopyDirection direction)
-    {
-        if (direction == CopyDirection::H2D)
-        {
-            return LegacyAccessPattern::TransferH2D;
-        }
-
-        if (direction == CopyDirection::D2H)
-        {
-            return LegacyAccessPattern::TransferD2H;
-        }
-
-        if (direction == CopyDirection::RoundTrip)
-        {
-            return LegacyAccessPattern::TransferRoundTrip;
-        }
-
-        throw std::runtime_error("Cannot map copy direction to legacy transfer pattern");
-    }
-
     static void warm_memory(bench::data_t *data,
                             size_t n,
                             const ExperimentCase &exp,
@@ -530,7 +510,7 @@ namespace
         try
         {
             TransferResult result = run_explicit_transfer_benchmark(
-                legacy_pattern_for_copy_direction(exp.explicit_copy.direction),
+                exp.explicit_copy.direction,
                 size.n_bytes);
 
             row.alloc_time_us = result.alloc_time_us;

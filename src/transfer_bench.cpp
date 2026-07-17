@@ -12,7 +12,7 @@
 
 namespace
 {
-static double compute_transfer_bandwidth_gb_s(size_t bytes, double access_time_us, LegacyAccessPattern pattern)
+static double compute_transfer_bandwidth_gb_s(size_t bytes, double access_time_us, CopyDirection direction)
 {
     if (access_time_us <= 0.0)
     {
@@ -21,7 +21,7 @@ static double compute_transfer_bandwidth_gb_s(size_t bytes, double access_time_u
 
     size_t effective_bytes = bytes;
 
-    if (pattern == LegacyAccessPattern::TransferRoundTrip)
+    if (direction == CopyDirection::RoundTrip)
     {
         effective_bytes = 2 * bytes;
     }
@@ -60,17 +60,9 @@ static double timed_cuda_memcpy(void *dst,
 
 } // namespace
 
-TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
+TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
                                                size_t bytes)
 {
-    if (pattern != LegacyAccessPattern::TransferH2D &&
-        pattern != LegacyAccessPattern::TransferD2H &&
-        pattern != LegacyAccessPattern::TransferRoundTrip)
-    {
-        throw std::runtime_error(
-            "run_explicit_transfer_benchmark received non-transfer pattern");
-    }
-
     TransferResult result;
 
     void *host_src_raw = nullptr;
@@ -106,7 +98,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
 
         GPULaunchConfig gpu_config = make_gpu_launch_config();
 
-        if (pattern == LegacyAccessPattern::TransferD2H)
+        if (direction == CopyDirection::D2H)
         {
             gpu_initialize(device_data, n, gpu_config);
         }
@@ -114,7 +106,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
         // ------------------------------------------------------------
         // Transfer phase
         // ------------------------------------------------------------
-        if (pattern == LegacyAccessPattern::TransferH2D)
+        if (direction == CopyDirection::H2D)
         {
             result.h2d_time_us = timed_cuda_memcpy(
                 device_data,
@@ -124,7 +116,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
 
             result.access_time_us = result.h2d_time_us;
         }
-        else if (pattern == LegacyAccessPattern::TransferD2H)
+        else if (direction == CopyDirection::D2H)
         {
             result.d2h_time_us = timed_cuda_memcpy(
                 host_dst,
@@ -137,7 +129,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
             // Checksum outside measured transfer time
             result.checksum = cpu_sequential_read(host_dst, n, 1);
         }
-        else if (pattern == LegacyAccessPattern::TransferRoundTrip)
+        else if (direction == CopyDirection::RoundTrip)
         {
             result.h2d_time_us = timed_cuda_memcpy(
                 device_data,
@@ -160,7 +152,7 @@ TransferResult run_explicit_transfer_benchmark(LegacyAccessPattern pattern,
         result.bandwidth_gb_s = compute_transfer_bandwidth_gb_s(
             bytes,
             result.access_time_us,
-            pattern);
+            direction);
 
         // ------------------------------------------------------------
         // Free phase
