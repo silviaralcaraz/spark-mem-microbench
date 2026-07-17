@@ -1114,8 +1114,6 @@ BenchmarkConfig parse_args(int argc, char **argv)
         }
     }
 
-    validate_config(config);
-
     return config;
 }
 
