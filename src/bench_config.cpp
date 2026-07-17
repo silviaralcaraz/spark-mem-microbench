@@ -833,7 +833,7 @@ void print_help(const char *program_name)
         << "        roundtrip\n"
         << "\n"
         << "  --pattern <all|list>\n"
-        << "      Legacy compatibility filter. Valid values:\n"
+        << "      Compatibility alias translated into clean filters. Valid values:\n"
         << "        sequential_write\n"
         << "        sequential_read\n"
         << "        random_read\n"
@@ -1457,7 +1457,7 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
     return cases;
 }
 
-/* Temporal helpers & parsers for making the refactorization safer */
+/* Case classification helpers */
 
 std::string access_label_for_case(const ExperimentCase &exp)
 {

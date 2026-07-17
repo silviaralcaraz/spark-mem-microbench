@@ -243,13 +243,13 @@ COPY_DIRECTION   h2d,d2h,roundtrip,all
 SIZE             all, one size, or a comma-separated list
 ```
 
-Legacy compatibility:
+Pattern alias compatibility:
 
 ```text
-PATTERN
+PATTERN          optional compatibility alias for old commands, e.g. sequential_read or transfer_h2d
 ```
 
-`PATTERN` is kept for compatibility with old commands and old mental models. Prefer `MODE`, `ACCESS_PATTERN`, `ACCESS_OP`, `PRODUCER`, `CONSUMER`, and `COPY_DIRECTION` for new campaigns.
+`PATTERN` is translated into clean filters at launch time. Prefer `MODE`, `ACCESS_PATTERN`, `ACCESS_OP`, `PRODUCER`, `CONSUMER`, and `COPY_DIRECTION` for new campaigns.
 
 ## Validity Rules
 
@@ -290,7 +290,7 @@ The `experiment_mode` column is the preferred way to identify the experiment fam
 
 `cpu_threads` records the CPU worker thread count for CPU-consuming cases. A value of `0` means the thread-count dimension is not applicable, for example GPU-consuming or explicit-copy cases.
 
-`access_pattern` still carries the specific operation label used by the current executor and plots:
+`access_pattern` carries the concrete operation/direction label used by plots and focused analysis:
 
 ```text
 sequential_read

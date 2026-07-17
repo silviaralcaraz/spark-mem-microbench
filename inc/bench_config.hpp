@@ -215,7 +215,7 @@ std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
 std::vector<size_t> parse_size_list(const std::string &value);
 std::vector<std::string> split_csv_list(const std::string &value);
 
-// Temporal helpers
+// Case classification helpers
 std::string access_label_for_case(const ExperimentCase &exp);
 bool is_read_case(const ExperimentCase &exp);
 bool is_write_case(const ExperimentCase &exp);

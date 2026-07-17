@@ -52,7 +52,7 @@ MANAGED_POLICY="${MANAGED_POLICY:-all}"
 SIZE="${SIZE:-all}"
 DATA_TYPE="${DATA_TYPE:-int64}"
 
-# Legacy compatibility: only pass --pattern when explicitly requested.
+# Pattern alias compatibility: only pass --pattern when explicitly requested.
 PATTERN="${PATTERN:-all}"
 
 CAMPAIGN_NAME="${CAMPAIGN_NAME:-${MODE}}"
@@ -126,7 +126,7 @@ echo "Consumer:         ${CONSUMER}"
 echo "Copy direction:   ${COPY_DIRECTION}"
 echo "Touch:            ${TOUCH}"
 echo "Managed policy:   ${MANAGED_POLICY}"
-echo "Legacy pattern:   ${PATTERN}"
+echo "Pattern alias:    ${PATTERN}"
 echo "Size:             ${SIZE}"
 echo "Data type:        ${DATA_TYPE}"
 echo
@@ -286,7 +286,7 @@ single_device_time_patterns()
     echo "copy_direction=${COPY_DIRECTION}"
     echo "touch=${TOUCH}"
     echo "managed_policy=${MANAGED_POLICY}"
-    echo "legacy_pattern=${PATTERN}"
+    echo "pattern_alias=${PATTERN}"
     echo "size=${SIZE}"
     echo "data_type=${DATA_TYPE}"
     echo

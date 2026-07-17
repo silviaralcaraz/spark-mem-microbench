@@ -90,9 +90,9 @@ allocate -> pre-touch/init -> measured write -> free
 
 For `random_write`, the benchmark uses a deterministic shuffled permutation. Each element is written exactly once, avoiding collisions, overwrites, and atomic-write effects.
 
-#### Cross-Device Patterns
+#### Producer-Consumer Cases
 
-Cross-device patterns are producer/consumer phases, not concurrent producer/consumer execution.
+Producer-consumer cases are staged producer/consumer phases, not concurrent producer/consumer execution.
 
 `cross_device_cpu_write_gpu_read` means:
 
@@ -106,7 +106,7 @@ allocate shared-visible memory -> CPU writes/prepares buffer -> GPU reads buffer
 allocate shared-visible memory -> GPU writes/prepares buffer -> CPU reads buffer -> free
 ```
 
-Cross-device cases are generated as warm/no-prefetch cases because the producer write is the preparation step.
+Producer-consumer cases are generated as warm/no-prefetch cases because the producer write is the preparation step.
 
 ## `--warmup N`
 
@@ -232,7 +232,7 @@ The generator applies these rules:
 cudaMallocManaged + CPU -> no_prefetch or prefetch_to_cpu
 cudaMallocManaged + GPU -> no_prefetch or prefetch_to_gpu
 non-managed allocators -> no_prefetch only
-cross-device patterns -> no_prefetch only
+producer-consumer cases -> no_prefetch only
 warm touch + prefetch -> skipped
 ```
 
