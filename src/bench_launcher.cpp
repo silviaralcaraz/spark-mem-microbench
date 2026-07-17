@@ -37,13 +37,11 @@ namespace
     {
         BenchmarkRow row;
 
-        LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
-
         row.experiment_mode = experiment_mode_to_string(exp.mode);
         row.allocator = allocator_to_string(exp.allocator);
         row.access_device = device_to_string(access_device_for_case(exp));
         row.cpu_threads = exp.cpu_threads;
-        row.access_pattern = pattern_to_string(legacy_pattern);
+        row.access_pattern = access_label_for_case(exp);
         row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
         row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
 
@@ -447,13 +445,11 @@ namespace
 
     static void print_experiment_case(const ExperimentCase &exp)
     {
-        LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
-
         std::cout << "  "
                   << allocator_to_string(exp.allocator) << ","
                   << device_to_string(access_device_for_case(exp)) << ","
                   << "cpu_threads=" << exp.cpu_threads << ","
-                  << pattern_to_string(legacy_pattern) << ","
+                  << access_label_for_case(exp) << ","
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
                   << size_label(exp.size_bytes) << ","

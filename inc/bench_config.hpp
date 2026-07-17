@@ -211,6 +211,11 @@ std::vector<std::string> split_csv_list(const std::string &value);
 
 // Temporal helpers
 LegacyAccessPattern legacy_pattern_for_case(const ExperimentCase &exp);
+std::string access_label_for_case(const ExperimentCase &exp);
+bool is_read_case(const ExperimentCase &exp);
+bool is_write_case(const ExperimentCase &exp);
+bool is_transfer_case(const ExperimentCase &exp);
+bool is_producer_consumer_case(const ExperimentCase &exp);
 AccessDevice access_device_for_case(const ExperimentCase &exp);
 TouchMode touch_mode_for_case(const ExperimentCase &exp);
 ManagedPolicy managed_policy_for_case(const ExperimentCase &exp);

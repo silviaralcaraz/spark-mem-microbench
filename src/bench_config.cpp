@@ -1587,6 +1587,105 @@ std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &con
 
 /* Temporal helpers & parsers for making the refactorization safer */
 
+std::string access_label_for_case(const ExperimentCase &exp)
+{
+    switch (exp.mode)
+    {
+    case ExperimentMode::SingleDevice:
+        if (exp.single_device.pattern == AccessPattern::Sequential &&
+            exp.single_device.op == AccessOp::Read)
+        {
+            return "sequential_read";
+        }
+
+        if (exp.single_device.pattern == AccessPattern::Sequential &&
+            exp.single_device.op == AccessOp::Write)
+        {
+            return "sequential_write";
+        }
+
+        if (exp.single_device.pattern == AccessPattern::Random &&
+            exp.single_device.op == AccessOp::Read)
+        {
+            return "random_read";
+        }
+
+        if (exp.single_device.pattern == AccessPattern::Random &&
+            exp.single_device.op == AccessOp::Write)
+        {
+            return "random_write";
+        }
+
+        break;
+
+    case ExperimentMode::ProducerConsumer:
+        if (exp.producer_consumer.producer == AccessDevice::CPU &&
+            exp.producer_consumer.consumer == AccessDevice::GPU)
+        {
+            return "cross_device_cpu_write_gpu_read";
+        }
+
+        if (exp.producer_consumer.producer == AccessDevice::GPU &&
+            exp.producer_consumer.consumer == AccessDevice::CPU)
+        {
+            return "cross_device_gpu_write_cpu_read";
+        }
+
+        break;
+
+    case ExperimentMode::ExplicitCopy:
+        if (exp.explicit_copy.direction == CopyDirection::H2D)
+        {
+            return "copy_h2d";
+        }
+
+        if (exp.explicit_copy.direction == CopyDirection::D2H)
+        {
+            return "copy_d2h";
+        }
+
+        if (exp.explicit_copy.direction == CopyDirection::RoundTrip)
+        {
+            return "copy_roundtrip";
+        }
+
+        break;
+    }
+
+    throw std::runtime_error("Cannot determine access label for experiment case");
+}
+
+bool is_read_case(const ExperimentCase &exp)
+{
+    if (exp.mode == ExperimentMode::SingleDevice)
+    {
+        return exp.single_device.op == AccessOp::Read;
+    }
+
+    if (exp.mode == ExperimentMode::ProducerConsumer)
+    {
+        return true;
+    }
+
+    return false;
+}
+
+bool is_write_case(const ExperimentCase &exp)
+{
+    return exp.mode == ExperimentMode::SingleDevice &&
+           exp.single_device.op == AccessOp::Write;
+}
+
+bool is_transfer_case(const ExperimentCase &exp)
+{
+    return exp.mode == ExperimentMode::ExplicitCopy;
+}
+
+bool is_producer_consumer_case(const ExperimentCase &exp)
+{
+    return exp.mode == ExperimentMode::ProducerConsumer;
+}
+
 LegacyAccessPattern legacy_pattern_for_case(const ExperimentCase &exp)
 {
     switch (exp.mode)
