@@ -120,26 +120,80 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, LegacyAccessPattern pattern, uint32_t cpu_threads)
+    static LegacyAccessPattern legacy_pattern_for_access(AccessPattern pattern, AccessOp op)
+    {
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
+        {
+            return LegacyAccessPattern::SequentialRead;
+        }
+
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
+        {
+            return LegacyAccessPattern::SequentialWrite;
+        }
+
+        if (pattern == AccessPattern::Random && op == AccessOp::Read)
+        {
+            return LegacyAccessPattern::RandomRead;
+        }
+
+        if (pattern == AccessPattern::Random && op == AccessOp::Write)
+        {
+            return LegacyAccessPattern::RandomWrite;
+        }
+
+        throw std::runtime_error("Cannot map access pattern/op to legacy GPU pattern");
+    }
+
+    static LegacyAccessPattern legacy_pattern_for_copy_direction(CopyDirection direction)
+    {
+        if (direction == CopyDirection::H2D)
+        {
+            return LegacyAccessPattern::TransferH2D;
+        }
+
+        if (direction == CopyDirection::D2H)
+        {
+            return LegacyAccessPattern::TransferD2H;
+        }
+
+        if (direction == CopyDirection::RoundTrip)
+        {
+            return LegacyAccessPattern::TransferRoundTrip;
+        }
+
+        throw std::runtime_error("Cannot map copy direction to legacy transfer pattern");
+    }
+
+    static void warm_memory(bench::data_t *data,
+                            size_t n,
+                            const ExperimentCase &exp,
+                            AccessDevice device,
+                            TouchMode touch_mode,
+                            const GPULaunchConfig &gpu_config,
+                            uint32_t cpu_threads)
     {
         if (touch_mode != TouchMode::Warm)
         {
             return;
         }
 
-        // Handle cross-device patterns
-        if (pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (exp.mode == ExperimentMode::ProducerConsumer)
         {
-            // CPU writes data that GPU will later read. This producer-side setup is not timed.
-            cpu_sequential_write(data, n, 1);
-            return;
-        }
+            if (exp.producer_consumer.producer == AccessDevice::CPU &&
+                exp.producer_consumer.consumer == AccessDevice::GPU)
+            {
+                // CPU writes data that GPU will later read. This producer-side setup is not timed.
+                cpu_sequential_write(data, n, 1);
+                return;
+            }
 
-        if (pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
-        {
-            // GPU writes data that CPU will later read
-            gpu_initialize(data, n, gpu_config);
-            return;
+            if (exp.producer_consumer.producer == AccessDevice::GPU &&
+                exp.producer_consumer.consumer == AccessDevice::CPU)
+            {
+                gpu_initialize(data, n, gpu_config);
+                return;
+            }
         }
 
         if (device == AccessDevice::CPU)
@@ -204,7 +258,8 @@ namespace
 
     static bench::data_t run_cpu_access_phase(bench::data_t *data,
                                               size_t n,
-                                              LegacyAccessPattern pattern,
+                                              AccessPattern pattern,
+                                              AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
                                               double *access_time_us,
@@ -215,19 +270,16 @@ namespace
             throw std::runtime_error("run_cpu_access_phase received null access_time_us pointer");
         }
 
-        if (pattern == LegacyAccessPattern::SequentialWrite)
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
         {
             double a0 = now_us();
-
             bench::data_t checksum = cpu_sequential_write(data, n, cpu_threads);
-
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == LegacyAccessPattern::SequentialRead)
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
         {
             if (touch_mode == TouchMode::Cold)
             {
@@ -235,56 +287,46 @@ namespace
             }
 
             double a0 = now_us();
-
             bench::data_t checksum = cpu_sequential_read(data, n, cpu_threads);
-
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == LegacyAccessPattern::RandomRead)
+        if (pattern == AccessPattern::Random && op == AccessOp::Read)
         {
             if (touch_mode == TouchMode::Cold)
             {
                 cpu_sequential_write(data, n, cpu_threads);
             }
 
-            std::vector<bench::index_t> indices =
-                make_random_indices(n, random_seed);
+            std::vector<bench::index_t> indices = make_random_indices(n, random_seed);
 
             double a0 = now_us();
-
             bench::data_t checksum = cpu_random_read(data, indices, cpu_threads);
-
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == LegacyAccessPattern::RandomWrite)
+        if (pattern == AccessPattern::Random && op == AccessOp::Write)
         {
-            std::vector<bench::index_t> indices =
-                make_random_indices(n, random_seed);
+            std::vector<bench::index_t> indices = make_random_indices(n, random_seed);
 
             double a0 = now_us();
-
             bench::data_t checksum = cpu_random_write(data, indices, cpu_threads);
-
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        throw std::runtime_error("Unsupported CPU access pattern");
+        throw std::runtime_error("Unsupported CPU access pattern/op");
     }
 
     static void prepare_gpu_read_input_if_needed(bench::data_t *data,
                                                  size_t n,
-                                                 LegacyAccessPattern pattern,
+                                                 AccessPattern pattern,
+                                                 AccessOp op,
                                                  TouchMode touch_mode,
                                                  const GPULaunchConfig &gpu_config)
     {
@@ -293,8 +335,8 @@ namespace
             return;
         }
 
-        if (pattern == LegacyAccessPattern::SequentialRead ||
-            pattern == LegacyAccessPattern::RandomRead)
+        if (op == AccessOp::Read &&
+            (pattern == AccessPattern::Sequential || pattern == AccessPattern::Random))
         {
             gpu_initialize(data, n, gpu_config);
         }
@@ -302,7 +344,8 @@ namespace
 
     static bench::data_t run_gpu_access_phase(bench::data_t *data,
                                               size_t n,
-                                              LegacyAccessPattern pattern,
+                                              AccessPattern pattern,
+                                              AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
                                               const GPULaunchConfig &gpu_config,
@@ -312,27 +355,24 @@ namespace
             data,
             n,
             pattern,
+            op,
             touch_mode,
             gpu_config);
 
         std::vector<bench::index_t> indices;
 
-        if (pattern == LegacyAccessPattern::RandomRead ||
-            pattern == LegacyAccessPattern::RandomWrite)
+        if (pattern == AccessPattern::Random)
         {
             indices = make_random_indices(n, random_seed);
         }
 
         const std::vector<bench::index_t> *indices_ptr =
-            (pattern == LegacyAccessPattern::RandomRead ||
-             pattern == LegacyAccessPattern::RandomWrite)
-                ? &indices
-                : nullptr;
+            pattern == AccessPattern::Random ? &indices : nullptr;
 
         return gpu_run_access(
             data,
             n,
-            pattern,
+            legacy_pattern_for_access(pattern, op),
             indices_ptr,
             gpu_config,
             access_time_us);
@@ -340,36 +380,47 @@ namespace
 
     static bench::data_t run_access_phase(bench::data_t *data,
                                           size_t n,
+                                          const ExperimentCase &exp,
                                           AccessDevice device,
                                           uint32_t cpu_threads,
-                                          LegacyAccessPattern pattern,
                                           TouchMode touch_mode,
                                           uint64_t random_seed,
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us)
     {
-        // Handle cross-device patterns
-        if (pattern == LegacyAccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (exp.mode == ExperimentMode::ProducerConsumer)
         {
-            // CPU already wrote in warm_memory, GPU now reads
-            return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+            if (exp.producer_consumer.producer == AccessDevice::CPU &&
+                exp.producer_consumer.consumer == AccessDevice::GPU)
+            {
+                return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+            }
+
+            if (exp.producer_consumer.producer == AccessDevice::GPU &&
+                exp.producer_consumer.consumer == AccessDevice::CPU)
+            {
+                double a0 = now_us();
+                bench::data_t checksum = cpu_read_gpu_written(data, n, cpu_threads);
+                double a1 = now_us();
+                *access_time_us = a1 - a0;
+                return checksum;
+            }
+
+            throw std::runtime_error("Unsupported producer-consumer access case");
         }
 
-        if (pattern == LegacyAccessPattern::CrossDevice_GPUWrite_CPURead)
+        if (exp.mode != ExperimentMode::SingleDevice)
         {
-            // GPU already wrote in warm_memory, CPU now reads
-            double a0 = now_us();
-            bench::data_t checksum = cpu_read_gpu_written(data, n, cpu_threads);
-            double a1 = now_us();
-            *access_time_us = a1 - a0;
-            return checksum;
+            throw std::runtime_error("run_access_phase received non-access experiment case");
         }
+
         if (device == AccessDevice::CPU)
         {
             return run_cpu_access_phase(
                 data,
                 n,
-                pattern,
+                exp.single_device.pattern,
+                exp.single_device.op,
                 touch_mode,
                 random_seed,
                 access_time_us,
@@ -381,7 +432,8 @@ namespace
             return run_gpu_access_phase(
                 data,
                 n,
-                pattern,
+                exp.single_device.pattern,
+                exp.single_device.op,
                 touch_mode,
                 random_seed,
                 gpu_config,
@@ -502,7 +554,7 @@ namespace
         try
         {
             TransferResult result = run_explicit_transfer_benchmark(
-                legacy_pattern_for_case(exp),
+                legacy_pattern_for_copy_direction(exp.explicit_copy.direction),
                 size.n_bytes);
 
             row.alloc_time_us = result.alloc_time_us;
@@ -525,12 +577,11 @@ namespace
 
 BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 {
-    LegacyAccessPattern legacy_pattern = legacy_pattern_for_case(exp);
     AccessDevice device = access_device_for_case(exp);
     TouchMode touch_mode = touch_mode_for_case(exp);
     ManagedPolicy managed_policy = managed_policy_for_case(exp);
 
-    if (is_transfer_pattern(legacy_pattern))
+    if (is_transfer_case(exp))
     {
         return run_transfer_one(exp, repetition, warmup);
     }
@@ -564,7 +615,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
         GPULaunchConfig gpu_config = make_optional_gpu_config(device);
 
         /* OPT: WARM ITERS */
-        warm_memory(data, size.n_elements, device, touch_mode, gpu_config, legacy_pattern, exp.cpu_threads);
+        warm_memory(data, size.n_elements, exp, device, touch_mode, gpu_config, exp.cpu_threads);
 
         /* PREFETCHING (only with cudaMallocManaged) */
         if (exp.allocator == MemAllocator::CudaMallocManaged)
@@ -579,9 +630,9 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
         row.checksum = run_access_phase(
             data,
             size.n_elements,
+            exp,
             device,
             exp.cpu_threads,
-            legacy_pattern,
             touch_mode,
             exp.random_seed,
             gpu_config,
