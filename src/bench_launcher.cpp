@@ -120,31 +120,6 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static LegacyAccessPattern legacy_pattern_for_access(AccessPattern pattern, AccessOp op)
-    {
-        if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
-        {
-            return LegacyAccessPattern::SequentialRead;
-        }
-
-        if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
-        {
-            return LegacyAccessPattern::SequentialWrite;
-        }
-
-        if (pattern == AccessPattern::Random && op == AccessOp::Read)
-        {
-            return LegacyAccessPattern::RandomRead;
-        }
-
-        if (pattern == AccessPattern::Random && op == AccessOp::Write)
-        {
-            return LegacyAccessPattern::RandomWrite;
-        }
-
-        throw std::runtime_error("Cannot map access pattern/op to legacy GPU pattern");
-    }
-
     static LegacyAccessPattern legacy_pattern_for_copy_direction(CopyDirection direction)
     {
         if (direction == CopyDirection::H2D)
@@ -372,7 +347,8 @@ namespace
         return gpu_run_access(
             data,
             n,
-            legacy_pattern_for_access(pattern, op),
+            pattern,
+            op,
             indices_ptr,
             gpu_config,
             access_time_us);

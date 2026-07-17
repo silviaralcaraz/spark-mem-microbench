@@ -165,15 +165,17 @@ bench::data_t gpu_read_cpu_written(bench::data_t* data,
     return gpu_run_access(
         data,
         n,
-        LegacyAccessPattern::SequentialRead,  // Reuse the read kernel
-        nullptr,                        // No random indices needed
+        AccessPattern::Sequential,
+        AccessOp::Read,
+        nullptr,
         config,
         access_time_us);
 }
 
 bench::data_t gpu_run_access(bench::data_t *data,
                              size_t n,
-                             LegacyAccessPattern pattern,
+                             AccessPattern pattern,
+                             AccessOp op,
                              const std::vector<bench::index_t> *indices_host,
                              const GPULaunchConfig &config,
                              double *access_time_us)
@@ -191,8 +193,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     bench::index_t *indices_dev = nullptr;
 
-    if (pattern == LegacyAccessPattern::RandomRead ||
-        pattern == LegacyAccessPattern::RandomWrite)
+    if (pattern == AccessPattern::Random)
     {
         if (indices_host == nullptr)
         {
@@ -219,21 +220,21 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     CUDA_CHECK(cudaEventRecord(start));
 
-    if (pattern == LegacyAccessPattern::SequentialWrite)
+    if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
     {
         gpu_sequential_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
             n,
             checksum_dev);
     }
-    else if (pattern == LegacyAccessPattern::SequentialRead)
+    else if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
     {
         gpu_sequential_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
             n,
             checksum_dev);
     }
-    else if (pattern == LegacyAccessPattern::RandomRead)
+    else if (pattern == AccessPattern::Random && op == AccessOp::Read)
     {
         gpu_random_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
@@ -241,7 +242,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
             n,
             checksum_dev);
     }
-    else if (pattern == LegacyAccessPattern::RandomWrite)
+    else if (pattern == AccessPattern::Random && op == AccessOp::Write)
     {
         gpu_random_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
@@ -260,7 +261,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
             CUDA_CHECK(cudaFree(indices_dev));
         }
 
-        throw std::runtime_error("Unsupported GPU access pattern");
+        throw std::runtime_error("Unsupported GPU access pattern/op");
     }
 
     CUDA_CHECK(cudaGetLastError());
