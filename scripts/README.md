@@ -1,438 +1,415 @@
-# CUDA Memory Microbenchmark Scripts
+# CUDA Mem Microbenchmark Scripts for NVIDIA DGX Spark
 
-Helper scripts to run and analyze benchmark results.
+Helper scripts for launching benchmark campaigns, collecting metadata, summarizing CSV output, and generating plots.
 
-## Organization
+## Workflow
 
-**C++ binary** does:
-  - Parse experiment dimensions
-  - Expand valid experiment combinations
-  - Skip invalid combinations
-  - Run benchmarks
-  - Write raw CSV
+The benchmark is organized around experiment modes:
 
-**Scripts** do:
-  - Launch benchmark campaigns
-  - Collect system metadata
-  - Run analysis
-  - Generate plots
-
+- `single_device`: one CPU or GPU consumer accesses one allocation.
+- `producer_consumer`: one device initializes data and the other consumes it.
+- `explicit_copy`: explicit H2D, D2H, and roundtrip copy baselines.
 
-## Main launcher: `run_microbench.sh`
+Run one mode with:
 
-Runs one benchmark campaign, stores metadata, runs analysis, and generates plots.
+```bash
+MODE=single_device ./scripts/run_microbench.sh
+MODE=producer_consumer ./scripts/run_microbench.sh
+MODE=explicit_copy ./scripts/run_microbench.sh
+```
 
-Default usage:
-
-    ./scripts/run_microbench.sh
-
-This creates a timestamped directory:
-
-    results/YYYYMMDD-HHMMSS/
-
-This directory contains:
-
-    spark_cuda_memory_bench.csv
-    summary_memory_bench.csv
-    managed_gpu_summary.csv
-    metadata.txt
-    benchmark_stdout.log
-    summary_stdout.log
-    managed_gpu_stdout.log
-    plots/
+Run all modes with:
 
+```bash
+./scripts/run_campaigns.sh
+```
 
-### Environment variables
+`run_campaigns.sh` defaults to:
 
-The launcher is configured through environment variables, such as:
+```text
+single_device producer_consumer explicit_copy
+```
 
-    WARMUP
-        Warmup repetitions per experiment case.
-        Default: 5
+Use `MODES` only when you want a subset:
 
-    REPETITIONS
-        Measured repetitions per experiment case.
-        Default: 10
+```bash
+MODES="single_device explicit_copy" ./scripts/run_campaigns.sh
+```
 
-    RANDOM_SEED
-        Seed for deterministic random-access permutations.
-        Default: 12345
+## Output Layout
 
-    DRY_RUN
-        If 1, print experiment plan without execution.
-        Default: 0
-    ...
+A multi-mode campaign writes one timestamped root directory, with one subdirectory per mode:
 
+```text
+results/<timestamp>-<campaign_name>/
+  summary_memory_bench.csv
+  single_device/
+  producer_consumer/
+  explicit_copy/
+```
 
-### Experiment dimensions
+The campaign-level `summary_memory_bench.csv` merges the per-mode summaries and adds `campaign_mode_dir` so each row can be traced back to its mode subdirectory.
 
-Each dimension accepts: `SIZE=all`, a single value (e.g., `SIZE=256MiB`), a comma-separated list without spaces (e.g., `SIZE=256MiB,1GiB`)
+Each mode directory contains:
 
-Valid options:
+```text
+spark_cuda_memory_bench.csv
+summary_memory_bench.csv
+metadata.txt
+benchmark_stdout.log
+summary_stdout.log
+plots/
+```
 
-- **ALLOCATOR**: 
-   - `all`
-   - `malloc` — Host memory (CPU)
-   - `cudaMalloc` — Device memory (GPU)
-   - `cudaMallocManaged` — Unified memory (managed by CUDA)
-   - `cudaHostAlloc` — Allocates pinned host memory, optionally with explicit properties
-        - Options:
-            - `cudaHostAllocDefault`: Allocates pinned/page-locked host memory using CUDA runtime (default version emulates `cudaMallocHost`)
-            - `cudaHostAllocMapped`: Map the host allocation into the device address space so a kernel can directly access it.
-            - `cudaHostAllocPortable`: Make the pinned-memory benefits available across CUDA contexts/devices. 
-            - `cudaHostAllocWriteCombined`: Allocate write-combined host memory, potentially improving CPU→GPU transfers but making CPU reads very slow.
-   - `mallocPlusCudaHostRegistered` — Converts an already existing host allocation into CUDA-registered host memory registration
+Single-mode launches through `run_microbench.sh` still write one standalone timestamped run directory. Other logs may also appear (e.g., `managed_gpu_stdout.log`).
 
-- **DEVICE**:
-  `all
-  cpu
-  gpu`
-- **PATTERN**: `  all
-  sequential_write
-  sequential_read
-  random_read
-  random_write`
-  - Aliases supported by the binary may include:
-    `write
-    read
-    random
-    rand_write`
-- **TOUCH**:
-`
-  all
-  cold
-  warm`
+## Python Environment
 
-- **MANAGED_POLICY**: 
-  `all
-  not_applicable
-  no_prefetch
-  prefetch_to_cpu
-  prefetch_to_gpu`
+Create the local analysis environment before running plotting or summary scripts:
 
-  - Invalid managed-memory policies are skipped automatically depending on the
-allocator and access device. For example:
-
-        cudaMalloc uses only not_applicable.
-        cudaMallocManaged + GPU can use no_prefetch or prefetch_to_gpu.
-        cudaMallocManaged + CPU can use no_prefetch or prefetch_to_cpu.
-
-
-- **SIZE**
-`
-  all
-  4KiB
-  64KiB
-  1MiB
-  16MiB
-  256MiB
-  1GiB
-`
-  - Accepted suffixes: `K, KiB, M, MiB, G, GiB`
-
-The benchmark uses one fixed element type: `bench::data_t` (`uint64_t`). The launcher records this in `metadata.txt` for experiment provenance. Random writes use a deterministic shuffled permutation and write each element exactly once, avoiding collisions and atomic-write effects.
-
-
-#### Invalid combinations
-
-
-The benchmark binary skips invalid combinations automatically:
-
-    malloc + GPU access
-    cudaMalloc + CPU access
-    non-managed allocators + managed prefetch policies
-    cold sequential_read
-    cold random_read
-
-
-- **DRY_RUN**
-
-  Use DRY_RUN=1 to preview a campaign without executing it:
-
-      DRY_RUN=1 ./scripts/run_microbench.sh
-
-  This is useful to check:
-
-    - how many experiment cases will be generated
-    - whether filters are working correctly
-    - whether invalid combinations are being skipped
-    - how many CSV rows would be produced
-
-
-
-### Examples: Common campaigns of experiments
-
-1. Full default campaign
-
-        ./scripts/run_microbench.sh
-
-
-2. Focused managed-memory GPU write campaign
-
-
-        ALLOCATOR=cudaMallocManaged \
-        DEVICE=gpu \
-        PATTERN=sequential_write \
-        TOUCH=cold,warm \
-        MANAGED_POLICY=no_prefetch,prefetch_to_gpu \
-        SIZE=256MiB,1GiB \
-        WARMUP=2 \
-        REPETITIONS=10 \
-        ./scripts/run_microbench.sh
-
-
-3. CUDA GPU baseline
-
-
-        ALLOCATOR=cudaMalloc \
-        DEVICE=gpu \
-        PATTERN=sequential_read,sequential_write,random_read,random_write \
-        TOUCH=warm \
-        SIZE=256MiB,1GiB \
-        WARMUP=5 \
-        REPETITIONS=30 \
-        ./scripts/run_microbench.sh
-
-
-4. CPU baseline
-
-
-        ALLOCATOR=malloc,cudaMallocManaged \
-        DEVICE=cpu \
-        PATTERN=sequential_read,sequential_write,random_read,random_write \
-        TOUCH=warm \
-        SIZE=256MiB,1GiB \
-        WARMUP=5 \
-        REPETITIONS=30 \
-        ./scripts/run_microbench.sh
-
-
-5. Managed-memory prefetch comparison
-
-
-        ALLOCATOR=cudaMallocManaged \
-        DEVICE=gpu \
-        PATTERN=sequential_write \
-        TOUCH=cold,warm \
-        MANAGED_POLICY=no_prefetch,prefetch_to_gpu \
-        SIZE=1GiB \
-        WARMUP=5 \
-        REPETITIONS=30 \
-        ./scripts/run_microbench.sh
-
-
-## Analysis scripts
-
-
-- `summarize_results.py`
-
-
-  Computes grouped statistics from the raw benchmark CSV.
-
-  Typical usage:
-
-      python3 scripts/summarize_results.py \
-      --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-      --output results/YYYYMMDD-HHMMSS/summary_memory_bench.csv
-
-  By default, the summary groups by:
-
-      allocator
-      access_device
-      access_pattern
-      touch_mode
-      managed_policy
-      size_label
-      random_seed
-
-  The random seed is included in the grouping to avoid silently mixing different
-  random-access permutations. This is the safest default when analyzing
-  random_read and random_write experiments.
-
-  The summary includes median, mean, and coefficient of variation for:
-
-      alloc_time_us
-      prefetch_time_us
-      access_time_us
-      free_time_us
-      total_time_us
-      bandwidth_gb_s
-
-  The total time is computed as:
-
-      total_time_us = alloc_time_us + prefetch_time_us + access_time_us + free_time_us
-
-
-  Aggregate across random seeds
-
-  If you intentionally ran several campaigns or rows with different random seeds
-  and want to aggregate them together, use:
-
-      python3 scripts/summarize_results.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --output results/YYYYMMDD-HHMMSS/summary_memory_bench.csv \
-        --ignore-seed
-
-  Use `--ignore-seed` only when you explicitly want to average/summarize across
-  different random permutations.
-
-
-- `inspect_managed_gpu.py`
-
-
-  Prints a focused table for cudaMallocManaged + GPU cases.
-
-  Example:
-
-      python3 scripts/inspect_managed_gpu.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --pattern sequential_write \
-        --sizes 256MiB 1GiB
-
-  Useful for comparing:
-
-      cold + no_prefetch
-      cold + prefetch_to_gpu
-      warm + no_prefetch
-      warm + prefetch_to_gpu
-
-
-- `plot_bandwidth.py`
-
-  Generates exploratory bandwidth plots.
-
-  Example:
-
-      python3 scripts/plot_bandwidth.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --output-dir results/YYYYMMDD-HHMMSS/plots/bandwidth \
-        --large-only
-
-
-- `plot_allocation_times.py`
-
-  Generates time plots for a selected access pattern.
-
-  Example:
-
-      python3 scripts/plot_allocation_times.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --output-dir results/YYYYMMDD-HHMMSS/plots/times \
-        --pattern sequential_write \
-        --large-only
-
-  It plots:
-
-      allocation time
-      prefetch time
-      access time
-      free time
-      total time
-
-
-- `plot_managed_prefetch_comparison.py`
-
-  Focused plot for cudaMallocManaged + GPU prefetch behavior.
-
-  Example:
-
-      python3 scripts/plot_managed_prefetch_comparison.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --output-dir results/YYYYMMDD-HHMMSS/plots/managed_prefetch \
-        --pattern sequential_write \
-        --size 1GiB
-
-
-- `plot_allocator_comparison.py`
-
-  Focused comparison across allocators for one access pattern, size, and touch mode.
-
-  Example:
-
-      python3 scripts/plot_allocator_comparison.py \
-        --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-        --output-dir results/YYYYMMDD-HHMMSS/plots/allocator_comparison \
-        --pattern sequential_read \
-        --touch-mode warm \
-        --size 1GiB
-
-
-## Suggested workflow
-
-1. Microbench compilation
-
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-        cmake --build build -j
-
-2. Preview the campaign:
-
-        DRY_RUN=1 ./scripts/run_microbench.sh
-
-3. Run the campaign:
-
-        ./scripts/run_microbench.sh
-
-4. Inspect generated outputs:
-
-        ls results/YYYYMMDD-HHMMSS/
-
-5. Inspect focused managed-memory behavior:
-
-        python3 scripts/inspect_managed_gpu.py \
-          --input results/YYYYMMDD-HHMMSS/spark_cuda_memory_bench.csv \
-          --pattern sequential_write \
-          --sizes 256MiB 1GiB
-
-
-## Interpretation notes
-
-- For cudaMallocManaged on GPU:
-
-  cold + no_prefetch
-      Measures lazy first-touch behavior.
-
-  cold + prefetch_to_gpu
-      Moves managed-memory preparation before the timed kernel.
-
-  warm + no_prefetch
-      Measures access after explicit initialization.
-
-  warm + prefetch_to_gpu
-      Tests whether prefetch still helps after memory is already prepared.
-
-- When comparing prefetch policies, do not look only at `access_time_us`, because prefetch may move part of the cost outside the timed access region. Use:
-
-      total_time_us = alloc_time_us + prefetch_time_us + access_time_us + free_time_us
-
-
-## Notes on reproducibility
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+The `.venv/` directory is ignored by git. Recreate it from `requirements.txt` when setting up a new machine or refreshing dependencies.
+
+## Common Commands
+
+Build the benchmark:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+Preview all modes without running kernels using `dry_run` option:
+
+```bash
+DRY_RUN=1 ./scripts/run_campaigns.sh
+```
+
+Small smoke campaign for all modes:
+
+```bash
+source .venv/bin/activate
+
+LARGE_ONLY=0 \
+SIZE=4KiB,64KiB \
+WARMUP=1 \
+REPETITIONS=3 \
+./scripts/run_campaigns.sh
+```
+
+One focused single-device campaign:
+
+```bash
+LARGE_ONLY=0 \
+MODE=single_device \
+ALLOCATOR=malloc \
+DEVICE=cpu \
+ACCESS_PATTERN=sequential \
+ACCESS_OP=read \
+SIZE=4KiB \
+WARMUP=0 \
+REPETITIONS=1 \
+./scripts/run_microbench.sh
+```
+
+CPU-thread sweep for CPU accesses:
+
+```bash
+OMP_PLACES=cores OMP_PROC_BIND=close OMP_DYNAMIC=false \
+MODE=single_device \
+DEVICE=cpu \
+ACCESS_PATTERN=sequential,random \
+ACCESS_OP=read,write \
+CPU_THREADS=1,10,20 \
+SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8GiB \
+WARMUP=1 \
+REPETITIONS=3 \
+./scripts/run_microbench.sh
+```
+
+One producer-consumer campaign:
+
+```bash
+MODE=producer_consumer \
+PRODUCER=cpu \
+CONSUMER=gpu \
+ACCESS_PATTERN=sequential \
+SIZE=256MiB,1GiB \
+WARMUP=5 \
+REPETITIONS=30 \
+./scripts/run_microbench.sh
+```
+
+One explicit-copy campaign:
+
+```bash
+MODE=explicit_copy \
+COPY_DIRECTION=h2d,d2h,roundtrip \
+SIZE=256MiB,1GiB \
+WARMUP=5 \
+REPETITIONS=30 \
+./scripts/run_microbench.sh
+```
+
+## Environment Variables
+
+General controls:
+
+```text
+MODE             single_device, producer_consumer, explicit_copy, or all
+MODES            space-separated list used by run_campaigns.sh
+CAMPAIGN_NAME    optional name used in the result directory suffix
+SIZE             all, one size, or a comma-separated list
+WARMUP           warmup repetitions per experiment case
+REPETITIONS      measured repetitions per experiment case
+RANDOM_SEED      deterministic random-access seed
+DRY_RUN          1 previews the expanded campaign without running kernels
+VERBOSE          1 prints detailed benchmark progress
+LARGE_ONLY       1 plots only sizes >= 16MiB, 0 plots all sizes
+CPU_THREADS      CPU worker thread counts for CPU-consuming cases, e.g. 1 or 1,10,20
+```
+
+OpenMP controls for CPU-thread sweeps:
+
+```text
+OMP_PLACES       recommended: cores
+OMP_PROC_BIND    recommended: close or true
+OMP_DYNAMIC      recommended: false
+GOMP_CPU_AFFINITY optional GCC/libgomp CPU affinity list
+```
+
+On the tested DGX Spark system, `lscpu -e` reports this CPU mapping:
+
+```text
+A725 CPUs: 0-4,10-14
+X925 CPUs: 5-9,15-19
+```
+
+Example single-core affinity checks:
+
+```bash
+GOMP_CPU_AFFINITY="10" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential ACCESS_OP=read CPU_THREADS=1 \
+./scripts/run_microbench.sh  # A725
+
+GOMP_CPU_AFFINITY="19" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential ACCESS_OP=read CPU_THREADS=1 \
+./scripts/run_microbench.sh  # X925
+```
+
+Example cluster sweeps:
+
+```bash
+GOMP_CPU_AFFINITY="0 1 2 3 4 10 11 12 13 14" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu CPU_THREADS=10 \
+./scripts/run_microbench.sh
+
+GOMP_CPU_AFFINITY="5 6 7 8 9 15 16 17 18 19" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device DEVICE=cpu CPU_THREADS=10 \
+./scripts/run_microbench.sh
+```
+
+Single-device filters:
+
+```text
+ALLOCATOR        malloc,cudaMalloc,cudaMallocManaged,cudaHostAlloc,mallocPlusCudaHostRegistered,all
+DEVICE           cpu,gpu,all
+ACCESS_PATTERN   sequential,random,all
+ACCESS_OP        read,write,all
+TOUCH            cold,warm,all
+MANAGED_POLICY   no_prefetch,prefetch_to_cpu,prefetch_to_gpu,not_applicable,all
+```
+
+Producer-consumer filters:
+
+```text
+ALLOCATOR        same allocator values as above
+PRODUCER         cpu,gpu,all
+CONSUMER         cpu,gpu,all
+ACCESS_PATTERN   sequential,random,all
+SIZE             all, one size, or a comma-separated list
+```
+
+Explicit-copy filters:
+
+```text
+COPY_DIRECTION   h2d,d2h,roundtrip,all
+SIZE             all, one size, or a comma-separated list
+```
+
+## Validity Rules
+
+The benchmark binary expands the selected campaign and skips invalid combinations automatically.
+
+Important rules:
+
+- `cudaMalloc + CPU` access is invalid and skipped.
+- `malloc + GPU` access is valid on DGX Spark and is generated.
+- Plain `malloc` producer-consumer cases are valid on DGX Spark and are generated.
+- Producer-consumer skips `cudaMalloc`, because CPU access to `cudaMalloc` is invalid.
+- Read experiments are warm-only; cold read cases are skipped.
+- Managed prefetch policies are only generated for `cudaMallocManaged`.
+- Non-managed allocators use non-managed policy labels.
+- Explicit-copy baselines use `cudaMalloc`, GPU endpoint, warm touch mode, and `not_applicable` managed policy.
+
+## CSV Notes
+
+Raw benchmark CSVs include:
+
+```text
+experiment_mode
+cpu_threads
+allocator
+access_device
+access_pattern
+touch_mode
+managed_policy
+size_bytes
+size_label
+random_seed
+timing columns
+status
+memory metadata columns
+```
+
+The `experiment_mode` column is the preferred way to identify the experiment family.
+
+`cpu_threads` records the CPU worker thread count for CPU-consuming cases. A value of `0` means the thread-count dimension is not applicable, for example GPU-consuming or explicit-copy cases.
+
+`access_pattern` carries the concrete operation/direction label used by plots and focused analysis:
+
+```text
+sequential_read
+sequential_write
+random_read
+random_write
+cross_device_cpu_write_gpu_read
+cross_device_gpu_write_cpu_read
+copy_h2d
+copy_d2h
+copy_roundtrip
+```
+
+## Analysis Scripts
+
+Summarize a CSV:
+
+```bash
+python3 scripts/summarize_results.py \
+  --input results/<run>/spark_cuda_memory_bench.csv \
+  --output results/<run>/summary_memory_bench.csv
+```
+
+The summary groups by `experiment_mode` when the column exists. It also groups by `random_seed` by default to avoid silently mixing different random permutations. Use `--ignore-seed` only when you intentionally want to aggregate across seeds.
+
+Merge an existing campaign's per-mode summaries:
+
+```bash
+python3 scripts/merge_campaign_summaries.py \
+  --campaign-dir results/<campaign>
+```
+
+`run_campaigns.sh` runs this automatically at the end of non-dry-run campaigns.
+
+Re-plot an existing campaign root or mode run directory:
+
+```bash
+LARGE_ONLY=0 ./scripts/plot_data.sh results/<campaign>
+LARGE_ONLY=0 ./scripts/plot_data.sh results/<campaign>/single_device
+```
+
+`plot_data.sh` detects mode subdirectories from a campaign root and detects `mode=...` from each `metadata.txt` by default. You can override it:
+
+```bash
+MODE=producer_consumer ./scripts/plot_data.sh results/<campaign>
+```
+
+Bandwidth plots:
+
+```bash
+python3 scripts/plot_bandwidth.py \
+  --input results/<run>/spark_cuda_memory_bench.csv \
+  --output-dir results/<run>/plots/bandwidth \
+  --mode single_device
+```
+
+For `single_device`, bandwidth plots are split by consumer device and operation, for example:
+
+```text
+bandwidth_cpu_sequential_read.png
+bandwidth_gpu_sequential_read.png
+bandwidth_cpu_sequential_write.png
+bandwidth_gpu_sequential_write.png
+```
+
+Legends omit constant/default dimensions such as `warm`, `no_prefetch`, and `not_applicable`, and only show touch/prefetch when they distinguish lines.
+
+Time plots for a specific CSV `access_pattern` label:
+
+```bash
+python3 scripts/plot_allocation_times.py \
+  --input results/<run>/spark_cuda_memory_bench.csv \
+  --output-dir results/<run>/plots/times_sequential_write \
+  --mode single_device \
+  --pattern sequential_write
+```
+
+Producer-consumer plots:
+
+```bash
+python3 scripts/plot_cross_device.py \
+  --input results/<run>/spark_cuda_memory_bench.csv \
+  --output-dir results/<run>/plots/cross_device \
+  --mode producer_consumer
+```
+
+CPU multithreading heatmaps:
+
+```bash
+python3 scripts/plot_cpu_threads.py \
+  --input results/<run>/summary_memory_bench.csv \
+  --output-dir results/<run>/plots/multithreading
+```
+
+The script generates raw-bandwidth and speedup heatmaps for CPU single-device thread sweeps. Reads use a `2x2` allocator layout. Writes use one row per allocator and columns for `warm`, `cold`, and `prefetch` where those cases exist. Speedup is normalized against `cpu_threads=1`.
+
+`run_microbench.sh` and `plot_data.sh` call this script automatically for `single_device` or `all` mode only when `summary_memory_bench.csv` contains more than one distinct nonzero `cpu_threads` value.
+
+Managed-memory focused inspection:
+
+```bash
+python3 scripts/inspect_managed_gpu.py \
+  --input results/<run>/spark_cuda_memory_bench.csv \
+  --pattern sequential_write \
+  --sizes 256MiB 1GiB
+```
+
+## Reproducibility
 
 Each run stores metadata in:
 
-    results/YYYYMMDD-HHMMSS/metadata.txt
+```text
+results/<timestamp>-<campaign>/metadata.txt
+```
 
 This includes:
 
-    benchmark command
-    selected campaign dimensions
-    warmup/repetition count
-    random seed
-    hostname
-    CPU information
-    memory information
-    nvidia-smi output
-    nvcc version
-    git revision
-    git status
+- benchmark command
+- selected campaign dimensions
+- warmup and repetition count
+- random seed
+- host, CPU, memory, CUDA, and git metadata
 
-The random seed is deterministic by default. This is intentional: the random
-access pattern should be reproducible when comparing allocators or policies.
+The default random seed is deterministic. To test sensitivity to random permutations, run independent campaigns with different seeds:
 
-To test sensitivity to different random permutations, run independent campaigns
-with different RANDOM_SEED values.
-
-Example:
-
-    RANDOM_SEED=12345 ./scripts/run_microbench.sh
-    RANDOM_SEED=67890 ./scripts/run_microbench.sh
-    RANDOM_SEED=42 ./scripts/run_microbench.sh
+```bash
+RANDOM_SEED=12345 ./scripts/run_campaigns.sh
+RANDOM_SEED=67890 ./scripts/run_campaigns.sh
+RANDOM_SEED=42 ./scripts/run_campaigns.sh
+```

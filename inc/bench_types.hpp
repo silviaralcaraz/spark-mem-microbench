@@ -16,32 +16,46 @@
 
 #include "constants.hpp"
 
+enum class ExperimentMode
+{
+    SingleDevice,
+    ProducerConsumer,
+    ExplicitCopy
+};
+
+enum class AccessPattern
+{
+    Sequential,
+    Random
+};
+
+enum class AccessOp
+{
+    Read,
+    Write
+};
+
+// Explicit copy experiments (used for comparison with UM accesses)
+enum class CopyDirection
+{
+    H2D,
+    D2H,
+    RoundTrip
+};
+
 enum class MemAllocator
 {
     Malloc,
     CudaMalloc,
     CudaMallocManaged,
     CudaHostAlloc,
-    MallocPlusCudaHostRegistered    
+    MallocPlusCudaHostRegistered
 };
 
 enum class AccessDevice
 {
     CPU,
     GPU
-};
-
-enum class AccessPattern
-{
-    SequentialWrite,
-    SequentialRead,
-    RandomRead,
-    RandomWrite,
-    TransferH2D,
-    TransferD2H,
-    TransferRoundTrip,
-    CrossDevice_CPUWrite_GPURead,    // CPU writes, GPU reads
-    CrossDevice_GPUWrite_CPURead    // GPU writes, CPU reads
 };
 
 enum class TouchMode
@@ -77,7 +91,7 @@ struct CudaMemoryInfo
 
 ///////////////////////////////////////////////////////////////////////////////
 /*
- transfer_h2d:   
+ transfer_h2d:
   h2d_time_us = measured H2D copy time
   d2h_time_us = 0
   access_time_us = h2d_time_us
@@ -95,12 +109,14 @@ transfer_roundtrip:
 ////////////////////////////////////////////////////////////////////////////////
 struct BenchmarkRow
 {
+    std::string experiment_mode;
     std::string allocator;
     std::string access_device;
     std::string access_pattern;
     std::string touch_mode;
     std::string managed_policy;
 
+    uint32_t cpu_threads = 0;
     size_t size_bytes = 0;
     std::string size_label;
     int repetition = 0;

@@ -70,6 +70,16 @@ def plot_metric(summary: pd.DataFrame, metric: str, ylabel: str, output_file: Pa
     print(f"Saved: {output_file}")
 
 
+def filter_by_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
+    if mode == "all":
+        return df
+
+    if "experiment_mode" not in df.columns:
+        raise RuntimeError("Input CSV is missing required column for --mode: experiment_mode")
+
+    return df[df["experiment_mode"] == mode].copy()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Plot allocation, prefetch, free, and total times."
@@ -99,27 +109,42 @@ def main() -> None:
         help="Only plot 16MiB and larger.",
     )
 
+    parser.add_argument(
+        "--mode",
+        choices=["all", "single_device", "producer_consumer", "explicit_copy"],
+        default="all",
+        help="Experiment mode to plot.",
+    )
+
     args = parser.parse_args()
 
     input_path = Path(args.input)
     output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(input_path)
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
+    df = filter_by_mode(df, args.mode)
 
     if df.empty:
-        raise RuntimeError("No valid non-warmup rows found.")
+        print("No rows left after warmup/status/mode filtering; skipping time plots.")
+        return
 
     df = df[df["access_pattern"] == args.pattern].copy()
 
     if df.empty:
-        raise RuntimeError(f"No rows found for access pattern: {args.pattern}")
+        print(f"No rows found for access pattern {args.pattern}; skipping time plots.")
+        return
 
     df["size_order"] = df["size_bytes"]
 
     if args.large_only:
         df = df[df["size_order"] >= 16 * 1024**2]
+
+    if df.empty:
+        print("No rows left after size filtering; skipping time plots.")
+        return
+
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     df["total_time_us"] = (
         df["alloc_time_us"]

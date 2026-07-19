@@ -37,11 +37,13 @@ namespace
     {
         BenchmarkRow row;
 
+        row.experiment_mode = experiment_mode_to_string(exp.mode);
         row.allocator = allocator_to_string(exp.allocator);
-        row.access_device = device_to_string(exp.device);
-        row.access_pattern = pattern_to_string(exp.pattern);
-        row.touch_mode = touch_mode_to_string(exp.touch_mode);
-        row.managed_policy = managed_policy_to_string(exp.managed_policy);
+        row.access_device = device_to_string(access_device_for_case(exp));
+        row.cpu_threads = exp.cpu_threads;
+        row.access_pattern = access_label_for_case(exp);
+        row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
+        row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
 
         row.size_bytes = exp.size_bytes;
         row.size_label = size_label(exp.size_bytes);
@@ -118,31 +120,40 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data, size_t n, AccessDevice device, TouchMode touch_mode, const GPULaunchConfig &gpu_config, AccessPattern pattern)
+    static void warm_memory(bench::data_t *data,
+                            size_t n,
+                            const ExperimentCase &exp,
+                            AccessDevice device,
+                            TouchMode touch_mode,
+                            const GPULaunchConfig &gpu_config,
+                            uint32_t cpu_threads)
     {
         if (touch_mode != TouchMode::Warm)
         {
             return;
         }
 
-        // Handle cross-device patterns
-        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (exp.mode == ExperimentMode::ProducerConsumer)
         {
-            // CPU writes data that GPU will later read
-            cpu_sequential_write(data, n);
-            return;
-        }
+            if (exp.producer_consumer.producer == AccessDevice::CPU &&
+                exp.producer_consumer.consumer == AccessDevice::GPU)
+            {
+                // CPU writes data that GPU will later read. This producer-side setup is not timed.
+                cpu_sequential_write(data, n, 1);
+                return;
+            }
 
-        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
-        {
-            // GPU writes data that CPU will later read
-            gpu_initialize(data, n, gpu_config);
-            return;
+            if (exp.producer_consumer.producer == AccessDevice::GPU &&
+                exp.producer_consumer.consumer == AccessDevice::CPU)
+            {
+                gpu_initialize(data, n, gpu_config);
+                return;
+            }
         }
 
         if (device == AccessDevice::CPU)
         {
-            cpu_sequential_write(data, n);
+            cpu_sequential_write(data, n, cpu_threads);
         }
         else
         {
@@ -203,85 +214,74 @@ namespace
     static bench::data_t run_cpu_access_phase(bench::data_t *data,
                                               size_t n,
                                               AccessPattern pattern,
+                                              AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
-                                              double *access_time_us)
+                                              double *access_time_us,
+                                              uint32_t cpu_threads)
     {
         if (access_time_us == nullptr)
         {
             throw std::runtime_error("run_cpu_access_phase received null access_time_us pointer");
         }
 
-        if (pattern == AccessPattern::SequentialWrite)
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
         {
             double a0 = now_us();
-
-            bench::data_t checksum = cpu_sequential_write(data, n);
-
+            bench::data_t checksum = cpu_sequential_write(data, n, cpu_threads);
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == AccessPattern::SequentialRead)
+        if (pattern == AccessPattern::Sequential && op == AccessOp::Read)
         {
             if (touch_mode == TouchMode::Cold)
             {
-                cpu_sequential_write(data, n);
+                cpu_sequential_write(data, n, cpu_threads);
             }
 
             double a0 = now_us();
-
-            bench::data_t checksum = cpu_sequential_read(data, n);
-
+            bench::data_t checksum = cpu_sequential_read(data, n, cpu_threads);
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == AccessPattern::RandomRead)
+        if (pattern == AccessPattern::Random && op == AccessOp::Read)
         {
             if (touch_mode == TouchMode::Cold)
             {
-                cpu_sequential_write(data, n);
+                cpu_sequential_write(data, n, cpu_threads);
             }
 
-            std::vector<bench::index_t> indices =
-                make_random_indices(n, random_seed);
+            std::vector<bench::index_t> indices = make_random_indices(n, random_seed);
 
             double a0 = now_us();
-
-            bench::data_t checksum = cpu_random_read(data, indices);
-
+            bench::data_t checksum = cpu_random_read(data, indices, cpu_threads);
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        if (pattern == AccessPattern::RandomWrite)
+        if (pattern == AccessPattern::Random && op == AccessOp::Write)
         {
-            std::vector<bench::index_t> indices =
-                make_random_indices(n, random_seed);
+            std::vector<bench::index_t> indices = make_random_indices(n, random_seed);
 
             double a0 = now_us();
-
-            bench::data_t checksum = cpu_random_write(data, indices);
-
+            bench::data_t checksum = cpu_random_write(data, indices, cpu_threads);
             double a1 = now_us();
             *access_time_us = a1 - a0;
-
             return checksum;
         }
 
-        throw std::runtime_error("Unsupported CPU access pattern");
+        throw std::runtime_error("Unsupported CPU access pattern/op");
     }
 
     static void prepare_gpu_read_input_if_needed(bench::data_t *data,
                                                  size_t n,
                                                  AccessPattern pattern,
+                                                 AccessOp op,
                                                  TouchMode touch_mode,
                                                  const GPULaunchConfig &gpu_config)
     {
@@ -290,8 +290,8 @@ namespace
             return;
         }
 
-        if (pattern == AccessPattern::SequentialRead ||
-            pattern == AccessPattern::RandomRead)
+        if (op == AccessOp::Read &&
+            (pattern == AccessPattern::Sequential || pattern == AccessPattern::Random))
         {
             gpu_initialize(data, n, gpu_config);
         }
@@ -300,6 +300,7 @@ namespace
     static bench::data_t run_gpu_access_phase(bench::data_t *data,
                                               size_t n,
                                               AccessPattern pattern,
+                                              AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
                                               const GPULaunchConfig &gpu_config,
@@ -309,25 +310,25 @@ namespace
             data,
             n,
             pattern,
+            op,
             touch_mode,
             gpu_config);
 
         std::vector<bench::index_t> indices;
 
-        if (pattern == AccessPattern::RandomRead ||
-            pattern == AccessPattern::RandomWrite)
+        if (pattern == AccessPattern::Random)
         {
             indices = make_random_indices(n, random_seed);
         }
 
         const std::vector<bench::index_t> *indices_ptr =
-            (pattern == AccessPattern::RandomRead ||
-             pattern == AccessPattern::RandomWrite) ? &indices : nullptr;
+            pattern == AccessPattern::Random ? &indices : nullptr;
 
         return gpu_run_access(
             data,
             n,
             pattern,
+            op,
             indices_ptr,
             gpu_config,
             access_time_us);
@@ -335,38 +336,51 @@ namespace
 
     static bench::data_t run_access_phase(bench::data_t *data,
                                           size_t n,
+                                          const ExperimentCase &exp,
                                           AccessDevice device,
-                                          AccessPattern pattern,
+                                          uint32_t cpu_threads,
                                           TouchMode touch_mode,
                                           uint64_t random_seed,
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us)
     {
-        // Handle cross-device patterns
-        if (pattern == AccessPattern::CrossDevice_CPUWrite_GPURead)
+        if (exp.mode == ExperimentMode::ProducerConsumer)
         {
-            // CPU already wrote in warm_memory, GPU now reads
-            return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+            if (exp.producer_consumer.producer == AccessDevice::CPU &&
+                exp.producer_consumer.consumer == AccessDevice::GPU)
+            {
+                return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+            }
+
+            if (exp.producer_consumer.producer == AccessDevice::GPU &&
+                exp.producer_consumer.consumer == AccessDevice::CPU)
+            {
+                double a0 = now_us();
+                bench::data_t checksum = cpu_read_gpu_written(data, n, cpu_threads);
+                double a1 = now_us();
+                *access_time_us = a1 - a0;
+                return checksum;
+            }
+
+            throw std::runtime_error("Unsupported producer-consumer access case");
         }
 
-        if (pattern == AccessPattern::CrossDevice_GPUWrite_CPURead)
+        if (exp.mode != ExperimentMode::SingleDevice)
         {
-            // GPU already wrote in warm_memory, CPU now reads
-            double a0 = now_us();
-            bench::data_t checksum = cpu_read_gpu_written(data, n);
-            double a1 = now_us();
-            *access_time_us = a1 - a0;
-            return checksum;
+            throw std::runtime_error("run_access_phase received non-access experiment case");
         }
+
         if (device == AccessDevice::CPU)
         {
             return run_cpu_access_phase(
                 data,
                 n,
-                pattern,
+                exp.single_device.pattern,
+                exp.single_device.op,
                 touch_mode,
                 random_seed,
-                access_time_us);
+                access_time_us,
+                cpu_threads);
         }
 
         if (device == AccessDevice::GPU)
@@ -374,7 +388,8 @@ namespace
             return run_gpu_access_phase(
                 data,
                 n,
-                pattern,
+                exp.single_device.pattern,
+                exp.single_device.op,
                 touch_mode,
                 random_seed,
                 gpu_config,
@@ -440,12 +455,13 @@ namespace
     {
         std::cout << "  "
                   << allocator_to_string(exp.allocator) << ","
-                  << device_to_string(exp.device) << ","
-                  << pattern_to_string(exp.pattern) << ","
-                  << touch_mode_to_string(exp.touch_mode) << ","
-                  << managed_policy_to_string(exp.managed_policy) << ","
+                  << device_to_string(access_device_for_case(exp)) << ","
+                  << "cpu_threads=" << exp.cpu_threads << ","
+                  << access_label_for_case(exp) << ","
+                  << touch_mode_to_string(touch_mode_for_case(exp)) << ","
+                  << managed_policy_to_string(managed_policy_for_case(exp)) << ","
                   << size_label(exp.size_bytes) << ","
-                  << "seed=" << exp.random_seed
+                  << "seed=" << exp.random_seed << ","
                   << "\n";
     }
 
@@ -494,7 +510,7 @@ namespace
         try
         {
             TransferResult result = run_explicit_transfer_benchmark(
-                exp.pattern,
+                exp.explicit_copy.direction,
                 size.n_bytes);
 
             row.alloc_time_us = result.alloc_time_us;
@@ -517,7 +533,11 @@ namespace
 
 BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 {
-    if (is_transfer_pattern(exp.pattern))
+    AccessDevice device = access_device_for_case(exp);
+    TouchMode touch_mode = touch_mode_for_case(exp);
+    ManagedPolicy managed_policy = managed_policy_for_case(exp);
+
+    if (is_transfer_case(exp))
     {
         return run_transfer_one(exp, repetition, warmup);
     }
@@ -548,10 +568,10 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
 
         auto *data = static_cast<bench::data_t *>(raw_ptr);
 
-        GPULaunchConfig gpu_config = make_optional_gpu_config(exp.device);
+        GPULaunchConfig gpu_config = make_optional_gpu_config(device);
 
         /* OPT: WARM ITERS */
-        warm_memory(data, size.n_elements, exp.device, exp.touch_mode, gpu_config, exp.pattern);
+        warm_memory(data, size.n_elements, exp, device, touch_mode, gpu_config, exp.cpu_threads);
 
         /* PREFETCHING (only with cudaMallocManaged) */
         if (exp.allocator == MemAllocator::CudaMallocManaged)
@@ -559,16 +579,17 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
             row.prefetch_time_us = prefetch_managed_memory(
                 data,
                 size.n_bytes,
-                exp.managed_policy);
+                managed_policy);
         }
 
         /* ACCESS: cpu/gpu read/write seq/random */
         row.checksum = run_access_phase(
             data,
             size.n_elements,
-            exp.device,
-            exp.pattern,
-            exp.touch_mode,
+            exp,
+            device,
+            exp.cpu_threads,
+            touch_mode,
             exp.random_seed,
             gpu_config,
             &row.access_time_us);

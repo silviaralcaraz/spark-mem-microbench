@@ -21,42 +21,77 @@
 #include "bench_types.hpp"
 #include "utils.hpp"
 
-struct ExperimentCase
+/* Structs with definitions of predefined experiments */
+struct SingleDeviceSpec
 {
-    MemAllocator allocator;
     AccessDevice device;
     AccessPattern pattern;
+    AccessOp op;
     TouchMode touch_mode;
     ManagedPolicy managed_policy;
+};
+
+struct ProducerConsumerSpec
+{
+    AccessDevice producer;
+    AccessDevice consumer;
+    AccessPattern consumer_pattern;
+};
+
+struct ExplicitCopySpec
+{
+    CopyDirection direction;
+};
+
+
+/* Struct which contains the experiment info */
+struct ExperimentCase
+{
+    ExperimentMode mode;
+    MemAllocator allocator;
     size_t size_bytes;
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
+    uint32_t cpu_threads = 0;
+
+    SingleDeviceSpec single_device{};
+    ProducerConsumerSpec producer_consumer{};
+    ExplicitCopySpec explicit_copy{};
 };
 
 std::vector<size_t> default_sizes();
 std::vector<MemAllocator> default_allocators();
 std::vector<AccessDevice> default_devices();
-std::vector<AccessPattern> default_patterns();
+std::vector<ExperimentMode> default_modes();
+std::vector<AccessPattern> default_access_patterns();
+std::vector<AccessOp> default_access_ops();
+std::vector<CopyDirection> default_copy_directions();
 std::vector<TouchMode> default_touch_modes();
 std::vector<ManagedPolicy> default_managed_policies();
 
 struct BenchmarkConfig
 {
-    int warmup = 5;
-    int reps = 10;
+    // The default config runs the exp 4 times
+    int warmup = 1; // the first is a warmup to initialize the system (discarded)
+    int reps = 3; // and the rest are the real measurements
     std::string output_csv = "results.csv";
 
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 
-    std::vector<size_t> sizes = {
-        //4ull * bench::KiB,
-        //64ull * bench::KiB,
-        //1ull * bench::MiB,
-        4ull * bench::MiB,
-        12ull * bench::MiB,
-        256ull * bench::MiB,
+    std::vector<ExperimentMode> modes = {
+        ExperimentMode::SingleDevice,
+        ExperimentMode::ProducerConsumer,
+        ExperimentMode::ExplicitCopy};
+
+    std::vector<size_t> sizes = { // default size is 512 MiB
+        // 4ull * bench::KiB,
+        // 64ull * bench::KiB,
+        // 1ull * bench::MiB,
+        //4ull * bench::MiB,
+        //12ull * bench::MiB,
+        //256ull * bench::MiB,
         512ull * bench::MiB,
-        1ull * bench::GiB,
-        10ull * bench::GiB,    
+        //1ull * bench::GiB,
+        // 10ull * bench::GiB,
     };
 
     std::vector<MemAllocator> allocators = {
@@ -70,11 +105,30 @@ struct BenchmarkConfig
         AccessDevice::CPU,
         AccessDevice::GPU};
 
-    std::vector<AccessPattern> patterns = {
-        AccessPattern::SequentialWrite,
-        AccessPattern::SequentialRead,
-        AccessPattern::RandomRead,
-        AccessPattern::RandomWrite};
+    std::vector<AccessDevice> producers = {
+        AccessDevice::CPU,
+        AccessDevice::GPU};
+
+    std::vector<AccessDevice> consumers = {
+        AccessDevice::CPU,
+        AccessDevice::GPU};
+
+    std::vector<AccessPattern> access_patterns = {
+        AccessPattern::Sequential,
+        AccessPattern::Random};
+    bool access_pattern_filter_set = false;
+
+    std::vector<AccessOp> access_ops = {
+        AccessOp::Read,
+        AccessOp::Write};
+    bool access_op_filter_set = false;
+
+    std::vector<CopyDirection> copy_directions = {
+        CopyDirection::H2D,
+        CopyDirection::D2H,
+        CopyDirection::RoundTrip};
+    bool copy_direction_filter_set = false;
+
 
     std::vector<TouchMode> touch_modes = {
         TouchMode::Cold,
@@ -85,6 +139,8 @@ struct BenchmarkConfig
         ManagedPolicy::NoPrefetch,
         ManagedPolicy::PrefetchToCPU,
         ManagedPolicy::PrefetchToGPU};
+
+    std::vector<uint32_t> cpu_threads = {1};
 
     bool dry_run = false;
     bool verbose = false;
@@ -122,18 +178,35 @@ void validate_config(const BenchmarkConfig &config);
 std::vector<ExperimentCase> generate_experiment_cases(const BenchmarkConfig &config);
 
 // Single-value parsers
+ExperimentMode parse_experiment_mode(const std::string &value);
+AccessPattern parse_clean_access_pattern(const std::string &value);
+AccessOp parse_access_op(const std::string &value);
+CopyDirection parse_copy_direction(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
-AccessPattern parse_access_pattern(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
+std::vector<uint32_t> parse_cpu_threads_list(const std::string &value);
 
 // List parsers
+std::vector<ExperimentMode> parse_mode_list(const std::string &value);
+std::vector<AccessPattern> parse_clean_access_pattern_list(const std::string &value);
+std::vector<AccessOp> parse_access_op_list(const std::string &value);
+std::vector<CopyDirection> parse_copy_direction_list(const std::string &value);
 std::vector<MemAllocator> parse_allocator_list(const std::string &value);
 std::vector<AccessDevice> parse_device_list(const std::string &value);
-std::vector<AccessPattern> parse_pattern_list(const std::string &value);
 std::vector<TouchMode> parse_touch_list(const std::string &value);
 std::vector<ManagedPolicy> parse_managed_policy_list(const std::string &value);
 std::vector<size_t> parse_size_list(const std::string &value);
 std::vector<std::string> split_csv_list(const std::string &value);
+
+// Case classification helpers
+std::string access_label_for_case(const ExperimentCase &exp);
+bool is_read_case(const ExperimentCase &exp);
+bool is_write_case(const ExperimentCase &exp);
+bool is_transfer_case(const ExperimentCase &exp);
+bool is_producer_consumer_case(const ExperimentCase &exp);
+AccessDevice access_device_for_case(const ExperimentCase &exp);
+TouchMode touch_mode_for_case(const ExperimentCase &exp);
+ManagedPolicy managed_policy_for_case(const ExperimentCase &exp);

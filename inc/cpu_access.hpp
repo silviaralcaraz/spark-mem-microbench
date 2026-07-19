@@ -18,15 +18,13 @@
 #include <numeric>
 #include <random>
 #include <stdexcept>
+#include <omp.h>
 
 #include "constants.hpp"
 
-bench::data_t cpu_sequential_write(bench::data_t *data, size_t n);
-bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n);
-
-bench::data_t cpu_random_read(const bench::data_t *data, const std::vector<bench::index_t> &indices);
-bench::data_t cpu_random_write(bench::data_t *data, const std::vector<bench::index_t> &indices);
-
+bench::data_t cpu_sequential_write(bench::data_t *data, size_t n, uint32_t cpu_threads);
+bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n, uint32_t cpu_threads);
+bench::data_t cpu_random_read(const bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
+bench::data_t cpu_random_write(bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
+bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n, uint32_t cpu_threads);
 std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed);
-
-bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n);
