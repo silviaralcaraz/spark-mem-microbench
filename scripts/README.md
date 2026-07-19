@@ -243,14 +243,6 @@ COPY_DIRECTION   h2d,d2h,roundtrip,all
 SIZE             all, one size, or a comma-separated list
 ```
 
-Pattern alias compatibility:
-
-```text
-PATTERN          optional compatibility alias for old commands, e.g. sequential_read or transfer_h2d
-```
-
-`PATTERN` is translated into clean filters at launch time. Prefer `MODE`, `ACCESS_PATTERN`, `ACCESS_OP`, `PRODUCER`, `CONSUMER`, and `COPY_DIRECTION` for new campaigns.
-
 ## Validity Rules
 
 The benchmark binary expands the selected campaign and skips invalid combinations automatically.

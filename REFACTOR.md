@@ -14,7 +14,6 @@ The benchmark now uses a mode-oriented experiment model. The old legacy access-p
   - `--producer cpu|gpu`
   - `--consumer cpu|gpu`
   - `--copy-direction h2d|d2h|roundtrip`
-- `--pattern` / `PATTERN` remains as a compatibility alias for old commands, but it is translated into clean experiment filters at the CLI boundary.
 - CSV output includes `experiment_mode`.
 - Summary and plotting scripts are mode-aware.
 - `scripts/run_microbench.sh` launches one campaign mode at a time.
@@ -42,5 +41,4 @@ New scripts should use `experiment_mode` for experiment-family selection. Use `a
 
 ## Remaining Cleanup Ideas
 
-- Decide later whether to remove the `--pattern` / `PATTERN` compatibility alias from user-facing scripts.
 - Make focused plotting scripts gracefully no-op when a focused campaign has no matching rows.
