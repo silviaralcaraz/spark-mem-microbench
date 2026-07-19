@@ -1152,16 +1152,6 @@ static void generate_producer_consumer_cases(
     const BenchmarkConfig &config,
     std::vector<ExperimentCase> &cases)
 {
-    if (!contains_access_pattern(config.access_patterns, AccessPattern::Sequential))
-    {
-        return;
-    }
-
-    const std::vector<ProducerConsumerSpec> specs = {
-        {AccessDevice::CPU, AccessDevice::GPU, AccessPattern::Sequential},
-        {AccessDevice::GPU, AccessDevice::CPU, AccessPattern::Sequential},
-    };
-
     for (MemAllocator allocator : config.allocators)
     {
         // cudaMalloc cannot be consumed by CPU; malloc remains valid on DGX Spark.
@@ -1170,32 +1160,35 @@ static void generate_producer_consumer_cases(
             continue;
         }
 
-        for (const ProducerConsumerSpec &spec : specs)
+        for (AccessPattern consumer_pattern : config.access_patterns)
         {
-            if (!contains_device(config.producers, spec.producer) ||
-                !contains_device(config.consumers, spec.consumer))
+            const std::vector<ProducerConsumerSpec> specs = {
+                {AccessDevice::CPU, AccessDevice::GPU, consumer_pattern},
+                {AccessDevice::GPU, AccessDevice::CPU, consumer_pattern},
+            };
+
+            for (const ProducerConsumerSpec &spec : specs)
             {
-                continue;
-            }
-
-            ExperimentCase candidate{};
-            candidate.mode = ExperimentMode::ProducerConsumer;
-            candidate.producer_consumer = spec;
-
-
-            for (size_t size : config.sizes)
-            {
-                for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, spec.consumer))
+                if (!contains_device(config.producers, spec.producer) ||
+                    !contains_device(config.consumers, spec.consumer))
                 {
-                    ExperimentCase exp{};
-                    exp.mode = ExperimentMode::ProducerConsumer;
-                    exp.allocator = allocator;
-                    exp.size_bytes = size;
-                    exp.random_seed = config.random_seed;
-                    exp.cpu_threads = cpu_threads;
-                    exp.producer_consumer = spec;
+                    continue;
+                }
 
-                    cases.push_back(exp);
+                for (size_t size : config.sizes)
+                {
+                    for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, spec.consumer))
+                    {
+                        ExperimentCase exp{};
+                        exp.mode = ExperimentMode::ProducerConsumer;
+                        exp.allocator = allocator;
+                        exp.size_bytes = size;
+                        exp.random_seed = config.random_seed;
+                        exp.cpu_threads = cpu_threads;
+                        exp.producer_consumer = spec;
+
+                        cases.push_back(exp);
+                    }
                 }
             }
         }
@@ -1306,12 +1299,22 @@ std::string access_label_for_case(const ExperimentCase &exp)
         if (exp.producer_consumer.producer == AccessDevice::CPU &&
             exp.producer_consumer.consumer == AccessDevice::GPU)
         {
+            if (exp.producer_consumer.consumer_pattern == AccessPattern::Random)
+            {
+                return "cross_device_cpu_write_gpu_random_read";
+            }
+
             return "cross_device_cpu_write_gpu_read";
         }
 
         if (exp.producer_consumer.producer == AccessDevice::GPU &&
             exp.producer_consumer.consumer == AccessDevice::CPU)
         {
+            if (exp.producer_consumer.consumer_pattern == AccessPattern::Random)
+            {
+                return "cross_device_gpu_write_cpu_random_read";
+            }
+
             return "cross_device_gpu_write_cpu_read";
         }
 

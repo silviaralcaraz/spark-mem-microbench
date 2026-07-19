@@ -9,6 +9,8 @@ import matplotlib.pyplot as plt
 CROSS_DEVICE_PATTERNS = [
     "cross_device_cpu_write_gpu_read",
     "cross_device_gpu_write_cpu_read",
+    "cross_device_cpu_write_gpu_random_read",
+    "cross_device_gpu_write_cpu_random_read",
 ]
 
 
@@ -43,7 +45,7 @@ def main():
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
     df = filter_producer_consumer_rows(df, args.mode)
 
-    # Direction is still represented by the legacy access_pattern label.
+    # Direction and consumer access order are represented by the access_pattern label.
     cross_device = df[df["access_pattern"].isin(CROSS_DEVICE_PATTERNS)].copy()
 
     if args.sizes is not None:
@@ -84,7 +86,7 @@ def main():
         
         for allocator, group in data.groupby("allocator"):
             group = group.sort_values("size_label")
-            label = f"{allocator}"
+            label = f"{pattern} | {allocator}"
             ax1.plot(group["size_label"], group["bandwidth_gb_s"], marker="o", label=label)
     
     ax1.set_title("Cross-device bandwidth comparison")

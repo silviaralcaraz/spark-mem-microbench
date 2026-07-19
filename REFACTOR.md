@@ -32,6 +32,8 @@ random_read
 random_write
 cross_device_cpu_write_gpu_read
 cross_device_gpu_write_cpu_read
+cross_device_cpu_write_gpu_random_read
+cross_device_gpu_write_cpu_random_read
 copy_h2d
 copy_d2h
 copy_roundtrip

@@ -346,17 +346,51 @@ namespace
     {
         if (exp.mode == ExperimentMode::ProducerConsumer)
         {
+            const AccessPattern consumer_pattern = exp.producer_consumer.consumer_pattern;
+
             if (exp.producer_consumer.producer == AccessDevice::CPU &&
                 exp.producer_consumer.consumer == AccessDevice::GPU)
             {
-                return gpu_read_cpu_written(data, n, gpu_config, access_time_us);
+                std::vector<bench::index_t> indices;
+                if (consumer_pattern == AccessPattern::Random)
+                {
+                    indices = make_random_indices(n, random_seed);
+                }
+
+                const std::vector<bench::index_t> *indices_ptr =
+                    consumer_pattern == AccessPattern::Random ? &indices : nullptr;
+
+                return gpu_run_access(
+                    data,
+                    n,
+                    consumer_pattern,
+                    AccessOp::Read,
+                    indices_ptr,
+                    gpu_config,
+                    access_time_us);
             }
 
             if (exp.producer_consumer.producer == AccessDevice::GPU &&
                 exp.producer_consumer.consumer == AccessDevice::CPU)
             {
+                std::vector<bench::index_t> indices;
+                if (consumer_pattern == AccessPattern::Random)
+                {
+                    indices = make_random_indices(n, random_seed);
+                }
+
                 double a0 = now_us();
-                bench::data_t checksum = cpu_read_gpu_written(data, n, cpu_threads);
+                bench::data_t checksum = 0;
+
+                if (consumer_pattern == AccessPattern::Random)
+                {
+                    checksum = cpu_random_read(data, indices, cpu_threads);
+                }
+                else
+                {
+                    checksum = cpu_read_gpu_written(data, n, cpu_threads);
+                }
+
                 double a1 = now_us();
                 *access_time_us = a1 - a0;
                 return checksum;

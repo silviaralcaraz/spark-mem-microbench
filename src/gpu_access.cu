@@ -151,27 +151,6 @@ void gpu_initialize(bench::data_t *data, size_t n, const GPULaunchConfig &config
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
-/**
- * @brief Run read access on data that was previously written by CPU
- * Reuses the sequential read kernel logic.
- */
-bench::data_t gpu_read_cpu_written(bench::data_t* data,
-                                    size_t n,
-                                    const GPULaunchConfig& config,
-                                    double* access_time_us)
-{
-    // GPU reads data that CPU previously wrote
-    // This reuses gpu_sequential_read_kernel
-    return gpu_run_access(
-        data,
-        n,
-        AccessPattern::Sequential,
-        AccessOp::Read,
-        nullptr,
-        config,
-        access_time_us);
-}
-
 bench::data_t gpu_run_access(bench::data_t *data,
                              size_t n,
                              AccessPattern pattern,

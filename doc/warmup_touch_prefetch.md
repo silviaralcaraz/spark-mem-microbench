@@ -106,6 +106,8 @@ allocate shared-visible memory -> CPU writes/prepares buffer -> GPU reads buffer
 allocate shared-visible memory -> GPU writes/prepares buffer -> CPU reads buffer -> free
 ```
 
+The consumer read can be sequential or random. Random producer-consumer cases use the same deterministic shuffled permutation as single-device random reads.
+
 Producer-consumer cases are generated as warm/no-prefetch cases because the producer write is the preparation step.
 
 ## `--warmup N`
