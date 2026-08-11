@@ -55,6 +55,7 @@ __global__ void gpu_sequential_write_kernel(bench::data_t *data,
  */
 __global__ void gpu_sequential_read_kernel(const bench::data_t *data,
                                            size_t n,
+                                           uint32_t access_repeats,
                                            bench::data_t *checksum)
 {
     size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
@@ -62,9 +63,12 @@ __global__ void gpu_sequential_read_kernel(const bench::data_t *data,
 
     bench::data_t local = 0;
 
-    for (size_t i = tid; i < n; i += stride)
+    for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
     {
-        local += data[i];
+        for (size_t i = tid; i < n; i += stride)
+        {
+            local += data[i];
+        }
     }
 
     uint64_t val = static_cast<uint64_t>(local);
@@ -83,6 +87,7 @@ __global__ void gpu_sequential_read_kernel(const bench::data_t *data,
 __global__ void gpu_random_read_kernel(const bench::data_t *data,
                                        const bench::index_t *indices,
                                        size_t n,
+                                       uint32_t access_repeats,
                                        bench::data_t *checksum)
 {
     size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
@@ -90,9 +95,12 @@ __global__ void gpu_random_read_kernel(const bench::data_t *data,
 
     bench::data_t local = 0;
 
-    for (size_t i = tid; i < n; i += stride)
+    for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
     {
-        local += data[indices[i]];
+        for (size_t i = tid; i < n; i += stride)
+        {
+            local += data[indices[i]];
+        }
     }
 
     atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
@@ -155,6 +163,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
                              size_t n,
                              AccessPattern pattern,
                              AccessOp op,
+                             uint32_t access_repeats,
                              const std::vector<bench::index_t> *indices_host,
                              const GPULaunchConfig &config,
                              double *access_time_us)
@@ -197,6 +206,8 @@ bench::data_t gpu_run_access(bench::data_t *data,
     CUDA_CHECK(cudaEventCreate(&start));
     CUDA_CHECK(cudaEventCreate(&stop));
 
+    const uint32_t read_repeats = op == AccessOp::Read ? access_repeats : 1;
+
     CUDA_CHECK(cudaEventRecord(start));
 
     if (pattern == AccessPattern::Sequential && op == AccessOp::Write)
@@ -211,6 +222,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
         gpu_sequential_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
             n,
+            read_repeats,
             checksum_dev);
     }
     else if (pattern == AccessPattern::Random && op == AccessOp::Read)
@@ -219,6 +231,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
             data,
             indices_dev,
             n,
+            read_repeats,
             checksum_dev);
     }
     else if (pattern == AccessPattern::Random && op == AccessOp::Write)

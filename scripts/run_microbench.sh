@@ -42,6 +42,8 @@ MODE="${MODE:-single_device}"
 ALLOCATOR="${ALLOCATOR:-all}"
 DEVICE="${DEVICE:-all}"
 CPU_THREADS="${CPU_THREADS:-1}"
+ACCESS_REPEATS="${ACCESS_REPEATS:-1}"
+CPU_READ_KERNEL="${CPU_READ_KERNEL:-scalar}"
 ACCESS_PATTERN="${ACCESS_PATTERN:-all}"
 ACCESS_OP="${ACCESS_OP:-all}"
 PRODUCER="${PRODUCER:-all}"
@@ -97,6 +99,36 @@ has_cpu_thread_sweep()
     ' "${csv_file}"
 }
 
+has_access_repeat_sweep()
+{
+    local csv_file="$1"
+
+    [[ -f "${csv_file}" ]] || return 1
+
+    awk -F, '
+        NR == 1 {
+            for (i = 1; i <= NF; ++i) {
+                if ($i == "access_repeats") {
+                    col = i
+                }
+            }
+            if (col == 0) {
+                exit 1
+            }
+            next
+        }
+        col > 0 && ($col + 0) > 0 {
+            seen[$col + 0] = 1
+        }
+        END {
+            count = 0
+            for (value in seen) {
+                ++count
+            }
+            exit(count > 1 ? 0 : 1)
+        }
+    ' "${csv_file}"
+}
 
 echo "============================================================"
 echo " CUDA Memory Benchmark"
@@ -117,6 +149,8 @@ echo "Mode:             ${MODE}"
 echo "Allocator:        ${ALLOCATOR}"
 echo "Device:           ${DEVICE}"
 echo "CPU threads:      ${CPU_THREADS}"
+echo "Access repeats:    ${ACCESS_REPEATS}"
+echo "CPU read kernel:  ${CPU_READ_KERNEL}"
 echo "Access pattern:   ${ACCESS_PATTERN}"
 echo "Access op:        ${ACCESS_OP}"
 echo "Producer:         ${PRODUCER}"
@@ -148,6 +182,8 @@ BENCH_CMD=(
     "${BENCHMARK_BIN}"
     --mode "${MODE}"
     --cpu-threads "${CPU_THREADS}"
+    --access-repeats "${ACCESS_REPEATS}"
+    --cpu-read-kernel "${CPU_READ_KERNEL}"
     --allocator "${ALLOCATOR}"
     --size "${SIZE}"
     --warmup "${WARMUP}"
@@ -270,9 +306,12 @@ single_device_time_patterns()
     echo "allocator=${ALLOCATOR}"
     echo "device=${DEVICE}"
     echo "cpu_threads=${CPU_THREADS}"
+    echo "access_repeats=${ACCESS_REPEATS}"
+    echo "cpu_read_kernel=${CPU_READ_KERNEL}"
     echo "omp_places=${OMP_PLACES:-}"
     echo "omp_proc_bind=${OMP_PROC_BIND:-}"
     echo "omp_dynamic=${OMP_DYNAMIC:-}"
+    echo "gomp_cpu_affinity=${GOMP_CPU_AFFINITY:-}"
     echo "access_pattern=${ACCESS_PATTERN}"
     echo "access_op=${ACCESS_OP}"
     echo "producer=${PRODUCER}"
@@ -409,6 +448,16 @@ if [[ -f "${PROJECT_ROOT}/scripts/plot_cpu_threads.py" ]] && has_cpu_thread_swee
 else
     echo "Skipping CPU multithreading plots: cpu_threads sweep not found." \
         | tee "${RUN_DIR}/plot_cpu_threads_stdout.log"
+fi
+
+if [[ -f "${PROJECT_ROOT}/scripts/plot_access_repeats.py" ]] && has_access_repeat_sweep "${SUMMARY_FILE}"; then
+    python3 "${PROJECT_ROOT}/scripts/plot_access_repeats.py" \
+        --input "${SUMMARY_FILE}" \
+        --output-dir "${RUN_DIR}/plots/access_repeats" \
+        | tee "${RUN_DIR}/plot_access_repeats_stdout.log"
+else
+    echo "Skipping access-repeat plots: access_repeats sweep not found." \
+        | tee "${RUN_DIR}/plot_access_repeats_stdout.log"
 fi
 
 if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then

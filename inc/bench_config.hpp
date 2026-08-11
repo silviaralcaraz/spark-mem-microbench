@@ -52,6 +52,8 @@ struct ExperimentCase
     size_t size_bytes;
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
     uint32_t cpu_threads = 0;
+    uint32_t access_repeats = 1;
+    CpuReadKernel cpu_read_kernel = CpuReadKernel::NotApplicable;
 
     SingleDeviceSpec single_device{};
     ProducerConsumerSpec producer_consumer{};
@@ -141,6 +143,8 @@ struct BenchmarkConfig
         ManagedPolicy::PrefetchToGPU};
 
     std::vector<uint32_t> cpu_threads = {1};
+    std::vector<uint32_t> access_repeats = {1};
+    CpuReadKernel cpu_read_kernel = CpuReadKernel::Scalar;
 
     bool dry_run = false;
     bool verbose = false;
@@ -186,8 +190,10 @@ MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
+CpuReadKernel parse_cpu_read_kernel(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
 std::vector<uint32_t> parse_cpu_threads_list(const std::string &value);
+std::vector<uint32_t> parse_access_repeats_list(const std::string &value);
 
 // List parsers
 std::vector<ExperimentMode> parse_mode_list(const std::string &value);

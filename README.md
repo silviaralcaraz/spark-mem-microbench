@@ -66,12 +66,14 @@ MODE=producer_consumer ./scripts/run_microbench.sh
 MODE=explicit_copy ./scripts/run_microbench.sh
 ```
 
+Repeated read experiments can use `ACCESS_REPEATS` / `--access-repeats` to execute several measured reads over the same allocation. This is only generated for `single_device` read cases, and reported bandwidth uses `size_bytes * access_repeats`. CPU single-device reads can select `CPU_READ_KERNEL=scalar` or `CPU_READ_KERNEL=cache_aware`; the default `scalar` preserves the original benchmark behavior. `cache_aware` is a NEON/ASIMD sequential-read path for cache-reuse studies.
+
 Run a CPU-thread sweep for CPU single-device accesses:
 
 ```bash
 OMP_PLACES=cores OMP_PROC_BIND=close OMP_DYNAMIC=false \
 MODE=single_device DEVICE=cpu ACCESS_PATTERN=sequential,random ACCESS_OP=read,write \
-CPU_THREADS=1,10,20 SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8GiB \
+CPU_THREADS=1,10,20 ACCESS_REPEATS=1 SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8GiB \
 WARMUP=1 REPETITIONS=3 \
 ./scripts/run_microbench.sh
 ```

@@ -22,6 +22,7 @@ std::string allocator_to_string(MemAllocator kind);
 std::string device_to_string(AccessDevice device);
 std::string touch_mode_to_string(TouchMode mode);
 std::string managed_policy_to_string(ManagedPolicy policy);
+std::string cpu_read_kernel_to_string(CpuReadKernel kernel);
 
 std::string size_label(size_t bytes);
 

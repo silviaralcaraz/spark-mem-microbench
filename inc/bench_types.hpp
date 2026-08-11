@@ -72,6 +72,13 @@ enum class ManagedPolicy
     PrefetchToGPU
 };
 
+enum class CpuReadKernel
+{
+    NotApplicable,
+    Scalar,
+    CacheAware
+};
+
 struct SparkMemoryInfo
 {
     long mem_available_kb = -1;
@@ -117,6 +124,8 @@ struct BenchmarkRow
     std::string managed_policy;
 
     uint32_t cpu_threads = 0;
+    uint32_t access_repeats = 1;
+    std::string cpu_read_kernel = "not_applicable";
     size_t size_bytes = 0;
     std::string size_label;
     int repetition = 0;

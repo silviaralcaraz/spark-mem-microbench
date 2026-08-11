@@ -77,6 +77,21 @@ std::string managed_policy_to_string(ManagedPolicy policy)
     return "unknown";
 }
 
+std::string cpu_read_kernel_to_string(CpuReadKernel kernel)
+{
+    switch (kernel)
+    {
+    case CpuReadKernel::NotApplicable:
+        return "not_applicable";
+    case CpuReadKernel::Scalar:
+        return "scalar";
+    case CpuReadKernel::CacheAware:
+        return "cache_aware";
+    }
+
+    return "unknown";
+}
+
 std::string size_label(size_t bytes)
 {
     std::ostringstream oss;

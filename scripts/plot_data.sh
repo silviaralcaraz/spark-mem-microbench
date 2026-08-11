@@ -59,6 +59,37 @@ has_cpu_thread_sweep()
     ' "${csv_file}"
 }
 
+has_access_repeat_sweep()
+{
+    local csv_file="$1"
+
+    [[ -f "${csv_file}" ]] || return 1
+
+    awk -F, '
+        NR == 1 {
+            for (i = 1; i <= NF; ++i) {
+                if ($i == "access_repeats") {
+                    col = i
+                }
+            }
+            if (col == 0) {
+                exit 1
+            }
+            next
+        }
+        col > 0 && ($col + 0) > 0 {
+            seen[$col + 0] = 1
+        }
+        END {
+            count = 0
+            for (value in seen) {
+                ++count
+            }
+            exit(count > 1 ? 0 : 1)
+        }
+    ' "${csv_file}"
+}
+
 if [[ $# -ne 1 ]]; then
     echo "Usage:"
     echo "  $0 <run_directory_or_campaign_directory>"
@@ -228,6 +259,16 @@ plot_run_dir()
     else
         echo "Skipping CPU multithreading plots: cpu_threads sweep not found." \
             | tee "${run_dir}/plot_cpu_threads_stdout.log"
+    fi
+
+    if [[ -f "${PROJECT_ROOT}/scripts/plot_access_repeats.py" ]] && has_access_repeat_sweep "${summary_file}"; then
+        "${PYTHON}" "${PROJECT_ROOT}/scripts/plot_access_repeats.py" \
+            --input "${summary_file}" \
+            --output-dir "${run_dir}/plots/access_repeats" \
+            | tee "${run_dir}/plot_access_repeats_stdout.log"
+    else
+        echo "Skipping access-repeat plots: access_repeats sweep not found." \
+            | tee "${run_dir}/plot_access_repeats_stdout.log"
     fi
 
     if [[ -f "${PROJECT_ROOT}/scripts/plot_managed_prefetch_comparison.py" ]]; then

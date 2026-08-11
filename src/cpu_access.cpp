@@ -1,5 +1,9 @@
 #include "cpu_access.hpp"
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#endif
+
 bench::data_t cpu_sequential_write(bench::data_t *data, size_t n, uint32_t cpu_threads)
 {
     bench::data_t checksum = 0;
@@ -25,6 +29,79 @@ bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n, uint32_t 
     for (std::int64_t i = 0; i < signed_n; ++i)
     {
         checksum += data[static_cast<size_t>(i)];
+    }
+
+    return checksum;
+}
+
+bench::data_t cpu_sequential_read_cache_aware(
+    const bench::data_t *data,
+    size_t n,
+    uint32_t cpu_threads,
+    uint32_t access_repeats)
+{
+    bench::data_t checksum = 0;
+
+#pragma omp parallel num_threads(cpu_threads) reduction(+ : checksum)
+    {
+        const auto tid = static_cast<size_t>(omp_get_thread_num());
+        const auto nth = static_cast<size_t>(omp_get_num_threads());
+        const size_t begin = n * tid / nth;
+        const size_t end = n * (tid + 1) / nth;
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+        uint64x2_t acc0 = vdupq_n_u64(0);
+        uint64x2_t acc1 = vdupq_n_u64(0);
+        uint64x2_t acc2 = vdupq_n_u64(0);
+        uint64x2_t acc3 = vdupq_n_u64(0);
+        uint64x2_t acc4 = vdupq_n_u64(0);
+        uint64x2_t acc5 = vdupq_n_u64(0);
+        uint64x2_t acc6 = vdupq_n_u64(0);
+        uint64x2_t acc7 = vdupq_n_u64(0);
+        bench::data_t tail = 0;
+
+        for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+        {
+            size_t i = begin;
+            const size_t vector_end = begin + ((end - begin) / 16) * 16;
+
+            for (; i < vector_end; i += 16)
+            {
+                acc0 = vaddq_u64(acc0, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 0)));
+                acc1 = vaddq_u64(acc1, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 2)));
+                acc2 = vaddq_u64(acc2, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 4)));
+                acc3 = vaddq_u64(acc3, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 6)));
+                acc4 = vaddq_u64(acc4, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 8)));
+                acc5 = vaddq_u64(acc5, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 10)));
+                acc6 = vaddq_u64(acc6, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 12)));
+                acc7 = vaddq_u64(acc7, vld1q_u64(reinterpret_cast<const uint64_t *>(data + i + 14)));
+            }
+
+            for (; i < end; ++i)
+            {
+                tail += data[i];
+            }
+        }
+
+        acc0 = vaddq_u64(acc0, acc1);
+        acc2 = vaddq_u64(acc2, acc3);
+        acc4 = vaddq_u64(acc4, acc5);
+        acc6 = vaddq_u64(acc6, acc7);
+        acc0 = vaddq_u64(acc0, acc2);
+        acc4 = vaddq_u64(acc4, acc6);
+        acc0 = vaddq_u64(acc0, acc4);
+        checksum += static_cast<bench::data_t>(vgetq_lane_u64(acc0, 0));
+        checksum += static_cast<bench::data_t>(vgetq_lane_u64(acc0, 1));
+        checksum += tail;
+#else
+        for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+        {
+            for (size_t i = begin; i < end; ++i)
+            {
+                checksum += data[i];
+            }
+        }
+#endif
     }
 
     return checksum;

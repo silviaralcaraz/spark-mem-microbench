@@ -118,6 +118,28 @@ REPETITIONS=1 \
 ./scripts/run_microbench.sh
 ```
 
+
+Cache-aware CPU read smoke:
+
+```bash
+GOMP_CPU_AFFINITY="0" OMP_PROC_BIND=true OMP_DYNAMIC=false \
+MODE=single_device \
+DEVICE=cpu \
+ALLOCATOR=malloc \
+ACCESS_PATTERN=sequential \
+ACCESS_OP=read \
+TOUCH=warm \
+MANAGED_POLICY=no_prefetch \
+SIZE=32KiB,64KiB,128KiB \
+ACCESS_REPEATS=1,10,50 \
+CPU_THREADS=1 \
+CPU_READ_KERNEL=cache_aware \
+WARMUP=1 \
+REPETITIONS=3 \
+LARGE_ONLY=0 \
+./scripts/run_microbench.sh
+```
+
 CPU-thread sweep for CPU accesses:
 
 ```bash
@@ -173,6 +195,8 @@ DRY_RUN          1 previews the expanded campaign without running kernels
 VERBOSE          1 prints detailed benchmark progress
 LARGE_ONLY       1 plots only sizes >= 16MiB, 0 plots all sizes
 CPU_THREADS      CPU worker thread counts for CPU-consuming cases, e.g. 1 or 1,10,20
+ACCESS_REPEATS   measured access repetitions for single-device read cases, e.g. 1 or 1,4,16
+CPU_READ_KERNEL  CPU single-device read implementation: scalar or cache_aware
 ```
 
 OpenMP controls for CPU-thread sweeps:
@@ -265,6 +289,8 @@ Raw benchmark CSVs include:
 ```text
 experiment_mode
 cpu_threads
+access_repeats
+cpu_read_kernel
 allocator
 access_device
 access_pattern
@@ -281,6 +307,10 @@ memory metadata columns
 The `experiment_mode` column is the preferred way to identify the experiment family.
 
 `cpu_threads` records the CPU worker thread count for CPU-consuming cases. A value of `0` means the thread-count dimension is not applicable, for example GPU-consuming or explicit-copy cases.
+
+`access_repeats` records repeated measured accesses inside one single-device read experiment. Writes, producer-consumer cases, and explicit-copy baselines use `1`. Bandwidth is computed with `size_bytes * access_repeats` for these repeated reads.
+
+`cpu_read_kernel` records the CPU read implementation used by CPU single-device read cases. `scalar` preserves the original OpenMP loop behavior. `cache_aware` uses a NEON/ASIMD sequential-read kernel with access repeats inside one OpenMP region. Random reads are skipped for `cache_aware`. Non-CPU-read cases use `not_applicable`.
 
 `access_pattern` carries the concrete operation/direction label used by plots and focused analysis:
 
@@ -382,6 +412,16 @@ python3 scripts/plot_cpu_threads.py \
 The script generates raw-bandwidth and speedup heatmaps for CPU single-device thread sweeps. Reads use a `2x2` allocator layout. Writes use one row per allocator and columns for `warm`, `cold`, and `prefetch` where those cases exist. Speedup is normalized against `cpu_threads=1`.
 
 `run_microbench.sh` and `plot_data.sh` call this script automatically for `single_device` or `all` mode only when `summary_memory_bench.csv` contains more than one distinct nonzero `cpu_threads` value.
+
+Access-repeat/cache-oriented read plots:
+
+```bash
+python3 scripts/plot_access_repeats.py \
+  --input results/<run>/summary_memory_bench.csv \
+  --output-dir results/<run>/plots/access_repeats
+```
+
+The script uses single-device read rows with more than one `access_repeats` value and writes four plot families: effective bandwidth versus size, speedup versus `access_repeats` normalized to `1`, heatmaps with size on the x-axis and access repetitions on the y-axis, and `by_repeat/` grouped heatmaps. The `by_repeat/` plots are split by CPU/GPU; CPU plots use allocator subplots with `cpu_threads` on the y-axis, while GPU plots use allocator on the y-axis.
 
 Managed-memory focused inspection:
 

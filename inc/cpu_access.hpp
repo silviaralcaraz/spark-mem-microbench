@@ -24,6 +24,7 @@
 
 bench::data_t cpu_sequential_write(bench::data_t *data, size_t n, uint32_t cpu_threads);
 bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n, uint32_t cpu_threads);
+bench::data_t cpu_sequential_read_cache_aware(const bench::data_t *data, size_t n, uint32_t cpu_threads, uint32_t access_repeats);
 bench::data_t cpu_random_read(const bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
 bench::data_t cpu_random_write(bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
 bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n, uint32_t cpu_threads);

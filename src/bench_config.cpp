@@ -367,6 +367,27 @@ ManagedPolicy parse_managed_policy(const std::string &value)
         ". Valid values: not_applicable, no_prefetch, prefetch_to_cpu, prefetch_to_gpu");
 }
 
+CpuReadKernel parse_cpu_read_kernel(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "scalar")
+    {
+        return CpuReadKernel::Scalar;
+    }
+
+    if (v == "cache_aware" ||
+        v == "cache-aware" ||
+        v == "cacheaware")
+    {
+        return CpuReadKernel::CacheAware;
+    }
+
+    throw std::runtime_error(
+        "Invalid CPU read kernel: " + value +
+        ". Valid values: scalar, cache_aware");
+}
+
 size_t parse_size_bytes(const std::string &value)
 {
     std::string original = trim(value);
@@ -573,6 +594,29 @@ std::vector<uint32_t> parse_cpu_threads_list(const std::string &value)
     return result;
 }
 
+std::vector<uint32_t> parse_access_repeats_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return {1, 2, 4, 8, 16, 32, 64};
+    }
+
+    std::vector<uint32_t> result;
+    for (const std::string &item : split_csv_list(value))
+    {
+        unsigned long parsed = std::stoul(item);
+        if (parsed == 0 || parsed > 1000000)
+        {
+            throw std::invalid_argument("--access-repeats values must be in [1, 1000000]");
+        }
+        result.push_back(static_cast<uint32_t>(parsed));
+    }
+
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
 
 std::vector<TouchMode> parse_touch_list(const std::string &value)
 {
@@ -681,6 +725,15 @@ void print_help(const char *program_name)
         << "  --cpu-threads <all|list>\n"
         << "      CPU worker thread counts for CPU-consuming cases. Default: 1.\n"
         << "      all expands to 1,10,20.\n"
+        << "\n"
+        << "  --access-repeats <all|list>\n"
+        << "      Repeated measured accesses for single-device read cases. Default: 1.\n"
+        << "      Writes, producer-consumer, and explicit-copy cases always use 1.\n"
+        << "      all expands to 1,2,4,8,16,32,64.\n"
+        << "\n"
+        << "  --cpu-read-kernel <scalar|cache_aware>\n"
+        << "      CPU read implementation for CPU single-device read cases. Default: scalar.\n"
+        << "      cache_aware uses NEON/ASIMD for sequential reads and skips random reads.\n"
         << "\n"
         << "  --allocator <all|list>\n"
         << "      Valid values:\n"
@@ -858,6 +911,11 @@ void validate_config(const BenchmarkConfig &config)
         throw std::runtime_error("at least one copy direction is required");
     }
 
+    if (config.access_repeats.empty())
+    {
+        throw std::runtime_error("at least one access repeat count is required");
+    }
+
     if (config.touch_modes.empty())
     {
         throw std::runtime_error("at least one touch mode is required");
@@ -934,6 +992,18 @@ BenchmarkConfig parse_args(int argc, char **argv)
                 throw std::invalid_argument("--cpu-threads requires a value");
             }
             config.cpu_threads = parse_cpu_threads_list(argv[++i]);
+        }
+        else if (arg == "--access-repeats")
+        {
+            if (i + 1 >= argc)
+            {
+                throw std::invalid_argument("--access-repeats requires a value");
+            }
+            config.access_repeats = parse_access_repeats_list(argv[++i]);
+        }
+        else if (arg == "--cpu-read-kernel")
+        {
+            config.cpu_read_kernel = parse_cpu_read_kernel(require_value(arg));
         }
         else if (arg == "--access-pattern")
         {
@@ -1084,6 +1154,14 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
             {
                 for (AccessOp op : config.access_ops)
                 {
+                    if (device == AccessDevice::CPU &&
+                        op == AccessOp::Read &&
+                        pattern == AccessPattern::Random &&
+                        config.cpu_read_kernel == CpuReadKernel::CacheAware)
+                    {
+                        continue;
+                    }
+
                     ExperimentCase candidate{};
                     candidate.mode = ExperimentMode::SingleDevice;
                     candidate.single_device = {
@@ -1113,25 +1191,36 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                                 continue;
                             }
 
+                            const std::vector<uint32_t> access_repeats =
+                                op == AccessOp::Read ? config.access_repeats : std::vector<uint32_t>{1};
+
                             for (size_t size : config.sizes)
                             {
                                 for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, device))
                                 {
-                                    ExperimentCase exp{};
-                                    exp.mode = ExperimentMode::SingleDevice;
-                                    exp.allocator = allocator;
-                                    exp.size_bytes = size;
-                                    exp.random_seed = config.random_seed;
-                                    exp.cpu_threads = cpu_threads;
+                                    for (uint32_t repeats : access_repeats)
+                                    {
+                                        ExperimentCase exp{};
+                                        exp.mode = ExperimentMode::SingleDevice;
+                                        exp.allocator = allocator;
+                                        exp.size_bytes = size;
+                                        exp.random_seed = config.random_seed;
+                                        exp.cpu_threads = cpu_threads;
+                                        exp.access_repeats = repeats;
+                                        exp.cpu_read_kernel =
+                                            device == AccessDevice::CPU && op == AccessOp::Read
+                                                ? config.cpu_read_kernel
+                                                : CpuReadKernel::NotApplicable;
 
-                                    exp.single_device = {
-                                        device,
-                                        pattern,
-                                        op,
-                                        touch_mode,
-                                        managed_policy};
+                                        exp.single_device = {
+                                            device,
+                                            pattern,
+                                            op,
+                                            touch_mode,
+                                            managed_policy};
 
-                                    cases.push_back(exp);
+                                        cases.push_back(exp);
+                                    }
                                 }
                             }
                         }

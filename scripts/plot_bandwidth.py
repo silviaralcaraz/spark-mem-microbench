@@ -56,6 +56,8 @@ def should_show_column(df: pd.DataFrame, column: str) -> bool:
 def label_value(row: pd.Series, column: str) -> str:
     if column == "cpu_threads":
         return f"threads={int(row[column])}"
+    if column == "cpu_read_kernel":
+        return f"kernel={row[column]}"
     return str(row[column])
 
 
@@ -109,6 +111,9 @@ def bandwidth_label_cols(df: pd.DataFrame, candidate_cols: list[str]) -> list[st
 
     if should_show_cpu_threads(df):
         label_cols.append("cpu_threads")
+
+    if "cpu_read_kernel" in df.columns and should_show_column(df, "cpu_read_kernel"):
+        label_cols.append("cpu_read_kernel")
 
     return label_cols
 
@@ -294,6 +299,9 @@ def main() -> None:
 
     if "cpu_threads" in df.columns:
         group_cols.append("cpu_threads")
+
+    if "cpu_read_kernel" in df.columns:
+        group_cols.append("cpu_read_kernel")
 
     summary = (
         df.groupby(group_cols)

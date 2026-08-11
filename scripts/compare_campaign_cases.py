@@ -11,6 +11,8 @@ KEY_CANDIDATES = [
     "experiment_mode",
     "campaign_mode_dir",
     "cpu_threads",
+    "access_repeats",
+    "cpu_read_kernel",
     "allocator",
     "access_device",
     "access_pattern",

@@ -35,6 +35,7 @@ bench::data_t gpu_run_access(
     size_t n,
     AccessPattern pattern,
     AccessOp op,
+    uint32_t access_repeats,
     const std::vector<bench::index_t>* indices_host,
     const GPULaunchConfig& config,
     double* access_time_us

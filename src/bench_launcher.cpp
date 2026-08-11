@@ -41,6 +41,8 @@ namespace
         row.allocator = allocator_to_string(exp.allocator);
         row.access_device = device_to_string(access_device_for_case(exp));
         row.cpu_threads = exp.cpu_threads;
+        row.access_repeats = exp.access_repeats;
+        row.cpu_read_kernel = cpu_read_kernel_to_string(exp.cpu_read_kernel);
         row.access_pattern = access_label_for_case(exp);
         row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
         row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
@@ -217,6 +219,8 @@ namespace
                                               AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
+                                              uint32_t access_repeats,
+                                              CpuReadKernel cpu_read_kernel,
                                               double *access_time_us,
                                               uint32_t cpu_threads)
     {
@@ -242,7 +246,18 @@ namespace
             }
 
             double a0 = now_us();
-            bench::data_t checksum = cpu_sequential_read(data, n, cpu_threads);
+            bench::data_t checksum = 0;
+            if (cpu_read_kernel == CpuReadKernel::CacheAware)
+            {
+                checksum = cpu_sequential_read_cache_aware(data, n, cpu_threads, access_repeats);
+            }
+            else
+            {
+                for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+                {
+                    checksum += cpu_sequential_read(data, n, cpu_threads);
+                }
+            }
             double a1 = now_us();
             *access_time_us = a1 - a0;
             return checksum;
@@ -257,8 +272,17 @@ namespace
 
             std::vector<bench::index_t> indices = make_random_indices(n, random_seed);
 
+            if (cpu_read_kernel == CpuReadKernel::CacheAware)
+            {
+                throw std::runtime_error("cache_aware CPU read kernel only supports sequential_read");
+            }
+
             double a0 = now_us();
-            bench::data_t checksum = cpu_random_read(data, indices, cpu_threads);
+            bench::data_t checksum = 0;
+            for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+            {
+                checksum += cpu_random_read(data, indices, cpu_threads);
+            }
             double a1 = now_us();
             *access_time_us = a1 - a0;
             return checksum;
@@ -303,6 +327,7 @@ namespace
                                               AccessOp op,
                                               TouchMode touch_mode,
                                               uint64_t random_seed,
+                                              uint32_t access_repeats,
                                               const GPULaunchConfig &gpu_config,
                                               double *access_time_us)
     {
@@ -329,6 +354,7 @@ namespace
             n,
             pattern,
             op,
+            access_repeats,
             indices_ptr,
             gpu_config,
             access_time_us);
@@ -365,6 +391,7 @@ namespace
                     n,
                     consumer_pattern,
                     AccessOp::Read,
+                    1,
                     indices_ptr,
                     gpu_config,
                     access_time_us);
@@ -413,6 +440,8 @@ namespace
                 exp.single_device.op,
                 touch_mode,
                 random_seed,
+                exp.access_repeats,
+                exp.cpu_read_kernel,
                 access_time_us,
                 cpu_threads);
         }
@@ -426,6 +455,7 @@ namespace
                 exp.single_device.op,
                 touch_mode,
                 random_seed,
+                exp.access_repeats,
                 gpu_config,
                 access_time_us);
         }
@@ -433,7 +463,7 @@ namespace
         throw std::runtime_error("Unsupported access device");
     }
 
-    static double compute_bandwidth_gb_s(size_t bytes, double access_time_us)
+    static double compute_bandwidth_gb_s(size_t bytes, uint32_t access_repeats, double access_time_us)
     {
         if (access_time_us <= 0.0)
         {
@@ -441,8 +471,9 @@ namespace
         }
 
         double seconds = access_time_us / 1e6;
+        double effective_bytes = static_cast<double>(bytes) * static_cast<double>(access_repeats);
 
-        return static_cast<double>(bytes) / seconds / 1e9;
+        return effective_bytes / seconds / 1e9;
     }
 
     static void print_progress(const BenchmarkRow &row,
@@ -473,6 +504,8 @@ namespace
                   << row.access_pattern << " "
                   << row.touch_mode << " "
                   << row.managed_policy << " "
+                  << "access_repeats=" << row.access_repeats << " "
+                  << "cpu_read_kernel=" << row.cpu_read_kernel << " "
                   << row.size_label << " "
                   << "seed=" << row.random_seed << " "
                   << "rep=" << repetition << " "
@@ -491,6 +524,8 @@ namespace
                   << allocator_to_string(exp.allocator) << ","
                   << device_to_string(access_device_for_case(exp)) << ","
                   << "cpu_threads=" << exp.cpu_threads << ","
+                  << "access_repeats=" << exp.access_repeats << ","
+                  << "cpu_read_kernel=" << cpu_read_kernel_to_string(exp.cpu_read_kernel) << ","
                   << access_label_for_case(exp) << ","
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
@@ -631,6 +666,7 @@ BenchmarkRow run_one(const ExperimentCase &exp, int repetition, bool warmup)
         /* BANDWIDTH CALCULATION */
         row.bandwidth_gb_s = compute_bandwidth_gb_s(
             size.n_bytes,
+            exp.access_repeats,
             row.access_time_us);
 
         /* DEALLOCATION */

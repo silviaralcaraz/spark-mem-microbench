@@ -128,6 +128,12 @@ def main() -> None:
     if "cpu_threads" in df.columns:
         group_cols.append("cpu_threads")
 
+    if "access_repeats" in df.columns:
+        group_cols.append("access_repeats")
+
+    if "cpu_read_kernel" in df.columns:
+        group_cols.append("cpu_read_kernel")
+
     group_cols.extend([
         "allocator",
         "access_device",
