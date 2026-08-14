@@ -723,7 +723,7 @@ void print_help(const char *program_name)
         << "        --mode all\n"
         << "\n"
         << "  --cpu-threads <all|list>\n"
-        << "      CPU worker thread counts for CPU-consuming cases. Default: 1.\n"
+        << "      CPU worker thread counts for CPU operations. In producer-consumer cases, this applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU. Default: 1.\n"
         << "      all expands to 1,10,20.\n"
         << "\n"
         << "  --access-repeats <all|list>\n"
@@ -1117,17 +1117,16 @@ static bool is_valid_managed_policy_for_single_device(MemAllocator allocator,
 }
 
 /**
- * @brief Helper to get CPU thread counts for a given consumer device.
+ * @brief Helper to get CPU thread counts for the CPU side of a case.
  * If the device is CPU, return the configured thread counts. If the device is GPU, return {0} to indicate no CPU threads are used.
- * In the hybrid configurations, this function ensures that CPU thread counts are only applied when the consumer is CPU.
  *
  * @param config
- * @param consumer
+ * @param cpu_side
  * @return std::vector<uint32_t>
  */
-static std::vector<uint32_t> cpu_thread_options_for_consumer(const BenchmarkConfig &config, AccessDevice consumer)
+static std::vector<uint32_t> cpu_thread_options_for_cpu_side(const BenchmarkConfig &config, AccessDevice cpu_side)
 {
-    if (consumer == AccessDevice::CPU)
+    if (cpu_side == AccessDevice::CPU)
     {
         return config.cpu_threads;
     }
@@ -1196,7 +1195,7 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
 
                             for (size_t size : config.sizes)
                             {
-                                for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, device))
+                                for (uint32_t cpu_threads : cpu_thread_options_for_cpu_side(config, device))
                                 {
                                     for (uint32_t repeats : access_repeats)
                                     {
@@ -1266,7 +1265,9 @@ static void generate_producer_consumer_cases(
 
                 for (size_t size : config.sizes)
                 {
-                    for (uint32_t cpu_threads : cpu_thread_options_for_consumer(config, spec.consumer))
+                    for (uint32_t cpu_threads : cpu_thread_options_for_cpu_side(
+                            config,
+                            spec.producer == AccessDevice::CPU ? spec.producer : spec.consumer))
                     {
                         ExperimentCase exp{};
                         exp.mode = ExperimentMode::ProducerConsumer;
