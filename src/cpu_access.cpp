@@ -1,5 +1,8 @@
 #include "cpu_access.hpp"
 
+#include <limits>
+#include <stdexcept>
+
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 #endif
@@ -147,10 +150,12 @@ bench::data_t cpu_random_write(
 
 std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed)
 {
-    if (n > static_cast<size_t>(std::numeric_limits<bench::index_t>::max()))
+    // This check ensures every element index fits in uint32_t, preventing truncation and invalid memory accesses
+    // Larger buffs would require 64-bit or another strategy
+    if (n > 0 && n - 1 > static_cast<size_t>(std::numeric_limits<bench::index_t>::max()))
     {
         throw std::runtime_error(
-            "Random access uses bench::index_t, but n exceeds index_t range");
+            "Random access requires more than 32 GiB with 32-bit indices");
     }
 
     std::vector<bench::index_t> indices(n);
