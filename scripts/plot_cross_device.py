@@ -69,51 +69,143 @@ def main():
         "size_label",
     ])
 
-    summary = cross_device.groupby(group_cols).agg({
-        "bandwidth_gb_s": "median",
-        "access_time_us": ["median", "std"],
-        "alloc_time_us": "median"
-    }).reset_index()
-    
-    print("\n=== Cross-device pattern summary ===\n")
-    print(summary.round(3).to_string(index=False))
-    
-    # Plot cross-device bandwidth
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
-    
-    for pattern in CROSS_DEVICE_PATTERNS:
-        data = summary[summary["access_pattern"] == pattern]
-        
-        for allocator, group in data.groupby("allocator"):
-            group = group.sort_values("size_label")
-            label = f"{pattern} | {allocator}"
-            ax1.plot(group["size_label"], group["bandwidth_gb_s"], marker="o", label=label)
-    
-    ax1.set_title("Cross-device bandwidth comparison")
-    ax1.set_xlabel("Size")
-    ax1.set_ylabel("Median bandwidth [GB/s]")
-    ax1.grid(True, alpha=0.3)
-    ax1.legend()
-    
-    # Plot access time comparison
-    for pattern in CROSS_DEVICE_PATTERNS:
-        data = summary[summary["access_pattern"] == pattern]
-        
-        for allocator, group in data.groupby("allocator"):
-            group = group.sort_values("size_label")
-            ax2.plot(group["size_label"], group["access_time_us"] / 1000.0, 
-                     marker="o", label=f"{pattern} | {allocator}")
-    
-    ax2.set_title("Cross-device access time")
-    ax2.set_xlabel("Size")
-    ax2.set_ylabel("Median access time [ms]")
-    ax2.grid(True, alpha=0.3)
-    ax2.legend(fontsize=8)
-    
-    fig.tight_layout()
-    output_file = output_dir / "cross_device_bandwidth_and_time.png"
-    fig.savefig(output_file, dpi=200)
-    print(f"\nSaved: {output_file}")
+    phase_columns = {
+        "producer_time_us",
+        "consumer_time_us",
+        "end_to_end_time_us",
+        "producer_bandwidth_gb_s",
+        "consumer_bandwidth_gb_s",
+        "end_to_end_throughput_gb_s",
+    }
+
+    group_cols = [
+        "access_pattern",
+        "allocator",
+        "managed_policy",
+        "size_label",
+    ]
+    if "experiment_mode" in cross_device.columns:
+        group_cols.insert(0, "experiment_mode")
+    if "cpu_threads" in cross_device.columns:
+        group_cols.append("cpu_threads")
+
+    if not phase_columns.issubset(cross_device.columns):
+        summary = cross_device.groupby(group_cols).agg({
+            "bandwidth_gb_s": "median",
+            "access_time_us": ["median", "std"],
+            "alloc_time_us": "median",
+        }).reset_index()
+
+        print("\n=== Legacy cross-device summary ===\n")
+        print(summary.round(3).to_string(index=False))
+
+        output_dir = Path(args.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+
+        for pattern in CROSS_DEVICE_PATTERNS:
+            data = summary[summary["access_pattern"] == pattern]
+            for allocator, group in data.groupby("allocator"):
+                group = group.sort_values("size_label")
+                label = f"{pattern} | {allocator}"
+                ax1.plot(group["size_label"], group["bandwidth_gb_s"], marker="o", label=label)
+                ax2.plot(group["size_label"], group[("access_time_us", "median")] / 1000.0, marker="o", label=label)
+
+        ax1.set_title("Cross-device consumer bandwidth")
+        ax1.set_xlabel("Size")
+        ax1.set_ylabel("Median bandwidth [GB/s]")
+        ax1.grid(True, alpha=0.3)
+        ax1.legend(fontsize=8)
+        ax2.set_title("Cross-device consumer latency")
+        ax2.set_xlabel("Size")
+        ax2.set_ylabel("Median access time [ms]")
+        ax2.grid(True, alpha=0.3)
+        ax2.legend(fontsize=8)
+        fig.tight_layout()
+        output_file = output_dir / "cross_device_bandwidth_and_time.png"
+        fig.savefig(output_file, dpi=200)
+        plt.close(fig)
+        print(f"\nSaved: {output_file}")
+        return
+
+    summary = (
+        cross_device.groupby(group_cols, dropna=False)
+        .agg(
+            producer_time_us=("producer_time_us", "median"),
+            consumer_time_us=("consumer_time_us", "median"),
+            end_to_end_time_us=("end_to_end_time_us", "median"),
+            producer_bandwidth_gb_s=("producer_bandwidth_gb_s", "median"),
+            consumer_bandwidth_gb_s=("consumer_bandwidth_gb_s", "median"),
+            end_to_end_throughput_gb_s=("end_to_end_throughput_gb_s", "median"),
+            size_order=("size_bytes", "median"),
+        )
+        .reset_index()
+    )
+    summary = summary.sort_values("size_order")
+
+    print("\n=== Producer-consumer phase summary ===\n")
+    print(summary.drop(columns=["size_order"]).round(3).to_string(index=False))
+
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    show_threads = "cpu_threads" in summary.columns and summary["cpu_threads"].nunique() > 1
+
+    pattern_names = {
+        "cross_device_cpu_write_gpu_read": "CPU->GPU sequential",
+        "cross_device_cpu_write_gpu_random_read": "CPU->GPU random",
+        "cross_device_gpu_write_cpu_read": "GPU->CPU sequential",
+        "cross_device_gpu_write_cpu_random_read": "GPU->CPU random",
+    }
+
+    def plot_metrics(metrics, ylabel, title, output_name, scale=1.0):
+        fig, axes = plt.subplots(1, len(metrics), figsize=(6 * len(metrics), 5), squeeze=False)
+        axes = axes[0]
+
+        for axis, (column, metric_title) in zip(axes, metrics):
+            for keys, group in summary.groupby(["access_pattern", "allocator", "cpu_threads"] if show_threads else ["access_pattern", "allocator"], dropna=False):
+                if show_threads:
+                    pattern, allocator, threads = keys
+                    label = f"{pattern_names.get(pattern, pattern)} | {allocator} | threads={int(threads)}"
+                else:
+                    pattern, allocator = keys
+                    label = f"{pattern_names.get(pattern, pattern)} | {allocator}"
+                group = group.sort_values("size_order")
+                axis.plot(group["size_label"], group[column] * scale, marker="o", label=label)
+
+            axis.set_title(metric_title)
+            axis.set_xlabel("Size")
+            axis.set_ylabel(ylabel)
+            axis.grid(True, axis="y", alpha=0.3)
+            axis.legend(fontsize=7)
+
+        fig.suptitle(title)
+        fig.tight_layout()
+        output_file = output_dir / output_name
+        fig.savefig(output_file, dpi=200)
+        plt.close(fig)
+        print(f"Saved: {output_file}")
+
+    plot_metrics(
+        [
+            ("producer_bandwidth_gb_s", "Producer bandwidth"),
+            ("consumer_bandwidth_gb_s", "Consumer bandwidth"),
+            ("end_to_end_throughput_gb_s", "End-to-end throughput"),
+        ],
+        "Median throughput [GB/s]",
+        "Producer-consumer bandwidth",
+        "cross_device_bandwidth.png",
+    )
+    plot_metrics(
+        [
+            ("producer_time_us", "Producer latency"),
+            ("consumer_time_us", "Consumer latency"),
+            ("end_to_end_time_us", "End-to-end latency"),
+        ],
+        "Median time [ms]",
+        "Producer-consumer latency",
+        "cross_device_latency.png",
+        scale=1.0 / 1000.0,
+    )
 
 if __name__ == "__main__":
     main()

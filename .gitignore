@@ -1,5 +1,6 @@
 # Ignore build artifacts and results
 /results/
+/output/
 /build/
 /bin/
 /obj/
@@ -12,7 +13,8 @@
 /*.exe
 /*.log
 /*.tmp
-/*.cache        
+/*.cache    
+tmp    
 
 # Ignore IDE and editor files
 /.vscode/

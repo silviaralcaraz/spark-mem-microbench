@@ -120,6 +120,28 @@ def main() -> None:
         + df["free_time_us"]
     )
 
+    phase_columns = {
+        "producer_time_us",
+        "consumer_time_us",
+        "end_to_end_time_us",
+        "producer_bandwidth_gb_s",
+        "consumer_bandwidth_gb_s",
+        "end_to_end_throughput_gb_s",
+    }
+    phase_metrics_available = phase_columns.issubset(df.columns)
+
+    if phase_metrics_available:
+        measured_time_us = df["end_to_end_time_us"].where(
+            df["end_to_end_time_us"] > 0,
+            df["access_time_us"],
+        )
+        df["total_time_us"] = (
+            df["alloc_time_us"]
+            + df["prefetch_time_us"]
+            + measured_time_us
+            + df["free_time_us"]
+        )
+
     group_cols = []
 
     if "experiment_mode" in df.columns:
@@ -179,6 +201,24 @@ def main() -> None:
         .reset_index()
         .sort_values(group_cols)
     )
+
+    if phase_metrics_available:
+        phase_summary = (
+            df.groupby(group_cols)
+            .agg(
+                producer_median_us=("producer_time_us", "median"),
+                producer_mean_us=("producer_time_us", "mean"),
+                producer_bandwidth_median_gb_s=("producer_bandwidth_gb_s", "median"),
+                consumer_median_us=("consumer_time_us", "median"),
+                consumer_mean_us=("consumer_time_us", "mean"),
+                consumer_bandwidth_median_gb_s=("consumer_bandwidth_gb_s", "median"),
+                end_to_end_median_us=("end_to_end_time_us", "median"),
+                end_to_end_mean_us=("end_to_end_time_us", "mean"),
+                end_to_end_throughput_median_gb_s=("end_to_end_throughput_gb_s", "median"),
+            )
+            .reset_index()
+        )
+        summary = summary.merge(phase_summary, on=group_cols, how="left")
 
     summary = summary.drop(columns=["size_order"])
 
