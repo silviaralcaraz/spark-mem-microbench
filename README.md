@@ -17,7 +17,7 @@ Microbenchmarks for studying memory behavior on NVIDIA DGX Spark / unified-memor
 - Access orders and operations:
   - sequential read/write
   - random read/write with deterministic shuffled permutations
-- CPU thread-count sweeps for CPU-consuming experiments using OpenMP.
+- CPU thread-count sweeps for CPU operations using OpenMP. In producer-consumer cases, the count applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU.
 - Managed-memory policies:
   - no prefetch
   - prefetch to CPU

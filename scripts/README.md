@@ -194,7 +194,7 @@ RANDOM_SEED      deterministic random-access seed
 DRY_RUN          1 previews the expanded campaign without running kernels
 VERBOSE          1 prints detailed benchmark progress
 LARGE_ONLY       1 plots only sizes >= 16MiB, 0 plots all sizes
-CPU_THREADS      CPU worker thread counts for CPU-consuming cases, e.g. 1 or 1,10,20
+CPU_THREADS      CPU worker thread counts for CPU operations, e.g. 1 or 1,10,20
 ACCESS_REPEATS   measured access repetitions for single-device read cases, e.g. 1 or 1,4,16
 CPU_READ_KERNEL  CPU single-device read implementation: scalar or cache_aware
 ```
@@ -306,11 +306,13 @@ memory metadata columns
 
 The `experiment_mode` column is the preferred way to identify the experiment family.
 
-`cpu_threads` records the CPU worker thread count for CPU-consuming cases. A value of `0` means the thread-count dimension is not applicable, for example GPU-consuming or explicit-copy cases.
+`cpu_threads` records the CPU worker thread count for CPU operations. In producer-consumer cases, it applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU. A value of `0` means the thread-count dimension is not applicable, for example GPU-only or explicit-copy cases.
 
 `access_repeats` records repeated measured accesses inside one single-device read experiment. Writes, producer-consumer cases, and explicit-copy baselines use `1`. Bandwidth is computed with `size_bytes * access_repeats` for these repeated reads.
 
 `cpu_read_kernel` records the CPU read implementation used by CPU single-device read cases. `scalar` preserves the original OpenMP loop behavior. `cache_aware` uses a NEON/ASIMD sequential-read kernel with access repeats inside one OpenMP region. Random reads are skipped for `cache_aware`. Non-CPU-read cases use `not_applicable`.
+
+`producer_time_us`, `consumer_time_us`, and `end_to_end_time_us` are available for producer-consumer rows. The end-to-end interval starts before production and ends after consumption; allocation and deallocation remain separate. The corresponding bandwidth columns are `producer_bandwidth_gb_s`, `consumer_bandwidth_gb_s`, and `end_to_end_throughput_gb_s`. The producer is currently a sequential write; the consumer may be sequential or random according to `access_pattern`. Existing `access_time_us` and `bandwidth_gb_s` remain aliases for the consumer metrics in producer-consumer rows.
 
 `access_pattern` carries the concrete operation/direction label used by plots and focused analysis:
 
@@ -348,6 +350,23 @@ python3 scripts/merge_campaign_summaries.py \
 ```
 
 `run_campaigns.sh` runs this automatically at the end of non-dry-run campaigns.
+
+Merge raw results from several existing campaigns into a new campaign:
+
+```bash
+python3 scripts/merge_campaign_results.py \
+  --inputs results/<campaign-a> results/<campaign-b> \
+  --output results/<merged-campaign> \
+  --mode single_device \
+  --overlap first
+```
+
+Inputs are listed in precedence order. The default overlap policy is `error` so
+repeated case/repetition rows cannot be combined accidentally. Use `first` or
+`last` to select which input owns overlapping rows, or `keep` to intentionally
+retain all repetitions. The merged raw CSV includes `source_campaign`, and the
+script writes mode metadata so `plot_data.sh` can process the output. Original
+campaigns are read-only.
 
 Re-plot an existing campaign root or mode run directory:
 
@@ -393,6 +412,9 @@ python3 scripts/plot_allocation_times.py \
 ```
 
 Producer-consumer plots:
+
+The script writes `cross_device_bandwidth.png` with producer bandwidth, consumer bandwidth, and end-to-end throughput, plus `cross_device_latency.png` with the corresponding latencies. CPU thread counts are kept as separate series. Older CSV files without the phase columns use the legacy consumer-only plot.
+
 
 ```bash
 python3 scripts/plot_cross_device.py \
