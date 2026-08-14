@@ -1,6 +1,36 @@
 #include "csv_writer.hpp"
 
 #include <iomanip>
+#include <string>
+
+namespace
+{
+
+std::string escape_csv_field(const std::string &value)
+{
+    if (value.find_first_of(",\"\n\r") == std::string::npos)
+    {
+        return value;
+    }
+
+    std::string escaped = "\"";
+    for (char character : value)
+    {
+        if (character == '\"')
+        {
+            escaped += "\"\"";
+        }
+        else
+        {
+            escaped += character;
+        }
+    }
+    escaped += "\"";
+    return escaped;
+}
+
+} // namespace
+
 
 void write_csv_header(std::ofstream &out)
 {
@@ -18,6 +48,7 @@ void write_csv_header(std::ofstream &out)
         << "repetition,"
         << "warmup,"
         << "random_seed,"
+        << "index_generation_time_us,"
         << "alloc_time_us,"
         << "prefetch_time_us,"
         << "h2d_time_us,"
@@ -25,6 +56,12 @@ void write_csv_header(std::ofstream &out)
         << "free_time_us,"
         << "access_time_us,"
         << "bandwidth_gb_s,"
+        << "producer_time_us,"
+        << "consumer_time_us,"
+        << "end_to_end_time_us,"
+        << "producer_bandwidth_gb_s,"
+        << "consumer_bandwidth_gb_s,"
+        << "end_to_end_throughput_gb_s,"
         << "checksum,"
         << "status,"
         << "spark_mem_available_kb,"
@@ -50,7 +87,8 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << row.repetition << ","
         << (row.warmup ? "true" : "false") << ","
         << row.random_seed << ","
-        << std::fixed << std::setprecision(3)
+        << row.index_generation_time_us << ","
+        << std::fixed << std::setprecision(6)
         << row.alloc_time_us << ","
         << row.prefetch_time_us << ","
         << row.h2d_time_us << ","
@@ -58,8 +96,14 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << row.free_time_us << ","
         << row.access_time_us << ","
         << row.bandwidth_gb_s << ","
+        << row.producer_time_us << ","
+        << row.consumer_time_us << ","
+        << row.end_to_end_time_us << ","
+        << row.producer_bandwidth_gb_s << ","
+        << row.consumer_bandwidth_gb_s << ","
+        << row.end_to_end_throughput_gb_s << ","
         << row.checksum << ","
-        << row.status << ","
+        << escape_csv_field(row.status) << ","
         << row.spark_mem_available_kb << ","
         << row.spark_swap_free_kb << ","
         << row.spark_estimated_allocatable_kb << ","

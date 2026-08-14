@@ -132,6 +132,7 @@ struct BenchmarkRow
     bool warmup = false;
 
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
+    double index_generation_time_us = 0.0;
 
     double alloc_time_us = 0.0;
     double prefetch_time_us = 0.0;
@@ -140,6 +141,12 @@ struct BenchmarkRow
     double free_time_us = 0.0;
     double access_time_us = 0.0;
     double bandwidth_gb_s = 0.0;
+    double producer_time_us = 0.0;
+    double consumer_time_us = 0.0;
+    double end_to_end_time_us = 0.0;
+    double producer_bandwidth_gb_s = 0.0;
+    double consumer_bandwidth_gb_s = 0.0;
+    double end_to_end_throughput_gb_s = 0.0;
 
     bench::data_t checksum = 0;
     std::string status = "ok";

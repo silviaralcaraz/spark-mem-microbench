@@ -159,6 +159,37 @@ void gpu_initialize(bench::data_t *data, size_t n, const GPULaunchConfig &config
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 
+void gpu_initialize_timed(bench::data_t *data,
+                          size_t n,
+                          const GPULaunchConfig &config,
+                          double *elapsed_time_us)
+{
+    if (elapsed_time_us == nullptr)
+    {
+        throw std::runtime_error("gpu_initialize_timed received null elapsed_time_us pointer");
+    }
+
+    cudaEvent_t start;
+    cudaEvent_t stop;
+
+    CUDA_CHECK(cudaEventCreate(&start));
+    CUDA_CHECK(cudaEventCreate(&stop));
+    CUDA_CHECK(cudaEventRecord(start));
+
+    gpu_init_kernel<<<config.grid_size, config.block_size>>>(data, n);
+
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaEventRecord(stop));
+    CUDA_CHECK(cudaEventSynchronize(stop));
+
+    float elapsed_ms = 0.0f;
+    CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, start, stop));
+    *elapsed_time_us = static_cast<double>(elapsed_ms) * 1000.0;
+
+    CUDA_CHECK(cudaEventDestroy(start));
+    CUDA_CHECK(cudaEventDestroy(stop));
+}
+
 bench::data_t gpu_run_access(bench::data_t *data,
                              size_t n,
                              AccessPattern pattern,
@@ -181,9 +212,10 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
     bench::index_t *indices_dev = nullptr;
 
+    // For sharing the indexes, cudaMalloc is used to ensure GPU access (but it is not part of the benchmark payload)
     if (pattern == AccessPattern::Random)
     {
-        if (indices_host == nullptr)
+        if (indices_host == nullptr || indices_host->empty())
         {
             CUDA_CHECK(cudaFree(checksum_dev));
             throw std::runtime_error("Random access requires indices_host");

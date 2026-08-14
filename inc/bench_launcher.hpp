@@ -30,6 +30,9 @@
 
 BenchmarkRow run_one(const ExperimentCase &exp,
                      int repetition,
-                     bool warmup);
+                     bool warmup,
+                     const std::vector<bench::index_t> *random_indices,
+                     double index_generation_time_us,
+                     const std::string &index_generation_error);
 
 void run_benchmark(const BenchmarkConfig &config);

@@ -30,6 +30,11 @@ void gpu_initialize(bench::data_t* data,
                     size_t n,
                     const GPULaunchConfig& config);
 
+void gpu_initialize_timed(bench::data_t* data,
+                          size_t n,
+                          const GPULaunchConfig& config,
+                          double* elapsed_time_us);
+
 bench::data_t gpu_run_access(
     bench::data_t* data,
     size_t n,
