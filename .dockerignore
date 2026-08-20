@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+build
+results
+output
+__pycache__
+*.pyc
+*.pyo
+*.log
+*.tmp
+doc/*.pdf

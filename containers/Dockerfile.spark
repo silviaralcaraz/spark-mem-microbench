@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1.7
+ARG CUDA_IMAGE=nvidia/cuda:13.0.0-devel-ubuntu24.04
+FROM ${CUDA_IMAGE} AS builder
+ARG CMAKE_CUDA_ARCHITECTURES=121
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential cmake libomp-dev ninja-build && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY CMakeLists.txt ./
+COPY inc ./inc
+COPY src ./src
+RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES} && cmake --build build --parallel
+FROM ${CUDA_IMAGE} AS runtime
+ARG BUILD_GIT_REVISION=unknown
+ARG BUILD_GIT_DIRTY=unknown
+LABEL org.opencontainers.image.title="DGX Spark memory microbenchmarks" org.opencontainers.image.revision="${BUILD_GIT_REVISION}"
+ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/opt/venv/bin:/usr/local/cuda/bin:${PATH} BENCH_PROJECT_ROOT=/opt/spark-mem-microbench BUILD_GIT_REVISION=${BUILD_GIT_REVISION} BUILD_GIT_DIRTY=${BUILD_GIT_DIRTY}
+RUN apt-get update && apt-cache show nsight-compute-2025.3.1 >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates cmake git libgomp1 libomp-dev ninja-build nsight-compute-2025.3.1 pciutils procps python3 python3-pip python3-venv && rm -rf /var/lib/apt/lists/*
+WORKDIR ${BENCH_PROJECT_ROOT}
+COPY . .
+COPY --from=builder /src/build/cuda_memory_bench ./build/cuda_memory_bench
+COPY --from=builder /src/build/libcuda_memory_bench_core.a ./build/libcuda_memory_bench_core.a
+RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip && /opt/venv/bin/python -m pip install --no-cache-dir -r requirements.txt && ncu --version && ./build/cuda_memory_bench --help >/dev/null
+COPY containers/entrypoint.sh /usr/local/bin/dgx-spark-entrypoint
+RUN chmod 0755 /usr/local/bin/dgx-spark-entrypoint && mkdir -p /output
+VOLUME ["/output"]
+ENTRYPOINT ["/usr/local/bin/dgx-spark-entrypoint"]
+CMD ["shell"]
