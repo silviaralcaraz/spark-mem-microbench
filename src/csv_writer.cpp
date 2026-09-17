@@ -50,6 +50,7 @@ void write_csv_header(std::ofstream &out)
         << "random_seed,"
         << "index_generation_time_us,"
         << "alloc_time_us,"
+        << "initialization_time_us,"
         << "prefetch_time_us,"
         << "h2d_time_us,"
         << "d2h_time_us,"
@@ -90,6 +91,7 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << row.index_generation_time_us << ","
         << std::fixed << std::setprecision(6)
         << row.alloc_time_us << ","
+        << row.initialization_time_us << ","
         << row.prefetch_time_us << ","
         << row.h2d_time_us << ","
         << row.d2h_time_us << ","

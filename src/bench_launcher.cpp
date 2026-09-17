@@ -148,7 +148,7 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static void warm_memory(bench::data_t *data,
+    static double warm_memory(bench::data_t *data,
                             size_t n,
                             AccessDevice device,
                             TouchMode touch_mode,
@@ -157,17 +157,20 @@ namespace
     {
         if (touch_mode != TouchMode::Warm)
         {
-            return;
+            return 0.0;
         }
 
         if (device == AccessDevice::CPU)
         {
+            const double t0 = now_us();
             cpu_sequential_write(data, n, cpu_threads);
+            const double t1 = now_us();
+            return t1 - t0;
         }
-        else
-        {
-            gpu_initialize(data, n, gpu_config);
-        }
+
+        double elapsed_time_us = 0.0;
+        gpu_initialize_timed(data, n, gpu_config, &elapsed_time_us);
+        return elapsed_time_us;
     }
 
     static double prefetch_managed_memory(bench::data_t *data, size_t bytes, ManagedPolicy managed_policy)
@@ -527,6 +530,7 @@ namespace
                   << "h2d_us=" << row.h2d_time_us << " "
                   << "d2h_us=" << row.d2h_time_us << " "
                   << "prefetch_us=" << row.prefetch_time_us << " "
+                  << "initialization_us=" << row.initialization_time_us << " "
                   << "access_us=" << row.access_time_us << " "
                   << "bandwidth_GB_s=" << row.bandwidth_gb_s << " ";
 
@@ -725,7 +729,13 @@ BenchmarkRow run_one(const ExperimentCase &exp,
         else
         {
             /* OPT: WARM ITERS */
-            warm_memory(data, size.n_elements, device, touch_mode, gpu_config, exp.cpu_threads);
+            row.initialization_time_us = warm_memory(
+                data,
+                size.n_elements,
+                device,
+                touch_mode,
+                gpu_config,
+                exp.cpu_threads);
 
             /* PREFETCHING (only with cudaMallocManaged) */
             if (exp.allocator == MemAllocator::CudaMallocManaged)

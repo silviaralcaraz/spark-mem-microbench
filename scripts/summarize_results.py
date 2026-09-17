@@ -28,6 +28,7 @@ REQUIRED_COLUMNS = {
     "repetition",
     "warmup",
     "alloc_time_us",
+    "initialization_time_us",
     "prefetch_time_us",
     "free_time_us",
     "access_time_us",
@@ -177,6 +178,9 @@ def main() -> None:
             alloc_median_us=("alloc_time_us", "median"),
             alloc_mean_us=("alloc_time_us", "mean"),
             alloc_cv_percent=("alloc_time_us", cv_percent),
+            initialization_median_us=("initialization_time_us", "median"),
+            initialization_mean_us=("initialization_time_us", "mean"),
+            initialization_cv_percent=("initialization_time_us", cv_percent),
 
             prefetch_median_us=("prefetch_time_us", "median"),
             prefetch_mean_us=("prefetch_time_us", "mean"),

@@ -26,6 +26,8 @@ For each generated experiment case and each repetition, the benchmark runs this 
 ```
 
 Every warmup repetition and every measured repetition gets a fresh allocation. The benchmark does not allocate once and then run multiple warmup iterations on the same buffer.
+`initialization_time_us` records the time spent in the warm initialization phase. It is nonzero for `touch=warm` and zero for `touch=cold`. This field is reported separately from allocation, prefetch, and access times.
+
 
 ### Touch Mode: Cold vs Warm
 
