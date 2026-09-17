@@ -40,7 +40,8 @@ enum class CopyDirection
 {
     H2D,
     D2H,
-    RoundTrip
+    RoundTrip,
+    H2DThenGPURead
 };
 
 enum class MemAllocator
@@ -112,6 +113,12 @@ transfer_roundtrip:
   h2d_time_us = measured H2D copy time
   d2h_time_us = measured D2H copy time
   access_time_us = h2d_time_us + d2h_time_us
+
+transfer_h2d_gpu_read:
+  producer_time_us = measured CPU source initialization time
+  h2d_time_us = measured H2D copy time
+  consumer_time_us = measured GPU read time
+  end_to_end_time_us = producer + H2D + consumer phase
 */
 ////////////////////////////////////////////////////////////////////////////////
 struct BenchmarkRow

@@ -4,6 +4,7 @@
 #include "constants.hpp"
 
 #include <cstddef>
+#include <cstdint>
 
 struct TransferResult
 {
@@ -13,9 +14,16 @@ struct TransferResult
     double access_time_us = 0.0;
     double free_time_us = 0.0;
     double bandwidth_gb_s = 0.0;
+    double producer_time_us = 0.0;
+    double consumer_time_us = 0.0;
+    double end_to_end_time_us = 0.0;
+    double producer_bandwidth_gb_s = 0.0;
+    double consumer_bandwidth_gb_s = 0.0;
+    double end_to_end_throughput_gb_s = 0.0;
 
     bench::data_t checksum = 0;
 };
 
 TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
-                                               size_t bytes);
+                                               size_t bytes,
+                                               uint32_t cpu_threads = 1);

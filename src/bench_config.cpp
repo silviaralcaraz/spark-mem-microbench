@@ -113,7 +113,8 @@ std::vector<CopyDirection> default_copy_directions()
     return {
         CopyDirection::H2D,
         CopyDirection::D2H,
-        CopyDirection::RoundTrip};
+        CopyDirection::RoundTrip,
+        CopyDirection::H2DThenGPURead};
 }
 
 
@@ -250,9 +251,14 @@ CopyDirection parse_copy_direction(const std::string &value)
         return CopyDirection::RoundTrip;
     }
 
+    if (v == "h2d_gpu_read" || v == "h2d_then_gpu_read" || v == "h2d_consume")
+    {
+        return CopyDirection::H2DThenGPURead;
+    }
+
     throw std::runtime_error(
         "Invalid copy direction: " + value +
-        ". Valid values: h2d, d2h, roundtrip");
+        ". Valid values: h2d, d2h, roundtrip, h2d_gpu_read");
 }
 
 MemAllocator parse_allocator(const std::string &value)
@@ -783,6 +789,7 @@ void print_help(const char *program_name)
         << "        h2d\n"
         << "        d2h\n"
         << "        roundtrip\n"
+        << "        h2d_gpu_read\n"
         << "\n"
         << "  --touch <all|list>\n"
         << "      Valid values:\n"
@@ -1286,7 +1293,7 @@ static void generate_producer_consumer_cases(
 }
 
 /**
- * @brief Generate explicit-copy baseline cases.
+ * @brief Generate explicit-copy baseline and CPU-to-GPU pipeline cases.
  *
  * @param config
  * @param cases
@@ -1302,15 +1309,23 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
 
         for (size_t size : config.sizes)
         {
-            ExperimentCase exp{};
-            exp.mode = ExperimentMode::ExplicitCopy;
-            exp.allocator = MemAllocator::CudaMalloc;
-            exp.size_bytes = size;
-            exp.random_seed = config.random_seed;
-            exp.cpu_threads = 0;
-            exp.explicit_copy = {direction};
+            const std::vector<uint32_t> cpu_thread_options =
+                direction == CopyDirection::H2DThenGPURead
+                    ? config.cpu_threads
+                    : std::vector<uint32_t>{0};
 
-            cases.push_back(exp);
+            for (uint32_t cpu_threads : cpu_thread_options)
+            {
+                ExperimentCase exp{};
+                exp.mode = ExperimentMode::ExplicitCopy;
+                exp.allocator = MemAllocator::CudaMalloc;
+                exp.size_bytes = size;
+                exp.random_seed = config.random_seed;
+                exp.cpu_threads = cpu_threads;
+                exp.explicit_copy = {direction};
+
+                cases.push_back(exp);
+            }
         }
     }
 }
@@ -1424,6 +1439,11 @@ std::string access_label_for_case(const ExperimentCase &exp)
         if (exp.explicit_copy.direction == CopyDirection::RoundTrip)
         {
             return "copy_roundtrip";
+        }
+
+        if (exp.explicit_copy.direction == CopyDirection::H2DThenGPURead)
+        {
+            return "copy_h2d_gpu_read";
         }
 
         break;

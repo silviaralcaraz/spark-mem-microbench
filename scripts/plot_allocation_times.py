@@ -146,10 +146,16 @@ def main() -> None:
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    df["lifecycle_phase_time_us"] = df["access_time_us"]
+    pipeline_mask = df["access_pattern"] == "copy_h2d_gpu_read"
+    df.loc[pipeline_mask, "lifecycle_phase_time_us"] = df.loc[
+        pipeline_mask, "end_to_end_time_us"
+    ]
+
     df["total_time_us"] = (
         df["alloc_time_us"]
         + df["prefetch_time_us"]
-        + df["access_time_us"]
+        + df["lifecycle_phase_time_us"]
         + df["free_time_us"]
     )
 

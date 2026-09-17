@@ -31,6 +31,18 @@ static double compute_transfer_bandwidth_gb_s(size_t bytes, double access_time_u
     return static_cast<double>(effective_bytes) / seconds / 1e9;
 }
 
+static double compute_bandwidth_gb_s(size_t bytes, double access_time_us)
+{
+    if (access_time_us <= 0.0)
+    {
+        return 0.0;
+    }
+
+    return static_cast<double>(bytes) /
+           (access_time_us / 1e6) /
+           1e9;
+}
+
 static void *checked_malloc(size_t bytes)
 {
     void *ptr = std::malloc(bytes);
@@ -61,7 +73,8 @@ static double timed_cuda_memcpy(void *dst,
 } // namespace
 
 TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
-                                               size_t bytes)
+                                               size_t bytes,
+                                               uint32_t cpu_threads)
 {
     TransferResult result;
 
@@ -77,7 +90,10 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         double a0 = now_us();
 
         host_src_raw = checked_malloc(bytes);
-        host_dst_raw = checked_malloc(bytes);
+        if (direction == CopyDirection::D2H || direction == CopyDirection::RoundTrip)
+        {
+            host_dst_raw = checked_malloc(bytes);
+        }
 
         CUDA_CHECK(cudaMalloc(&device_raw, bytes));
         CUDA_CHECK(cudaDeviceSynchronize());
@@ -90,11 +106,31 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         auto *device_data = static_cast<bench::data_t *>(device_raw);
 
         size_t n = bytes / sizeof(bench::data_t);
+        const bool cpu_to_gpu_pipeline =
+            direction == CopyDirection::H2DThenGPURead;
+        double pipeline_start_us = 0.0;
+        bench::data_t producer_checksum = 0;
 
         // ------------------------------------------------------------
-        // Prepare source data outside measured transfer time
+        // Prepare source data
         // ------------------------------------------------------------
-        cpu_sequential_write(host_src, n, 1);
+        if (cpu_to_gpu_pipeline)
+        {
+            pipeline_start_us = now_us();
+
+            const double p0 = now_us();
+            producer_checksum = cpu_sequential_write(host_src, n, cpu_threads);
+            const double p1 = now_us();
+
+            result.producer_time_us = p1 - p0;
+            result.producer_bandwidth_gb_s = compute_bandwidth_gb_s(
+                bytes,
+                result.producer_time_us);
+        }
+        else
+        {
+            cpu_sequential_write(host_src, n, 1);
+        }
 
         GPULaunchConfig gpu_config = make_gpu_launch_config();
 
@@ -104,9 +140,10 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         }
 
         // ------------------------------------------------------------
-        // Transfer phase
+        // Transfer and consumer phases
         // ------------------------------------------------------------
-        if (direction == CopyDirection::H2D)
+        if (direction == CopyDirection::H2D ||
+            direction == CopyDirection::H2DThenGPURead)
         {
             result.h2d_time_us = timed_cuda_memcpy(
                 device_data,
@@ -149,10 +186,42 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
             result.checksum = cpu_sequential_read(host_dst, n, 1);
         }
 
-        result.bandwidth_gb_s = compute_transfer_bandwidth_gb_s(
-            bytes,
-            result.access_time_us,
-            direction);
+        if (cpu_to_gpu_pipeline)
+        {
+            result.checksum = gpu_run_access(
+                device_data,
+                n,
+                AccessPattern::Sequential,
+                AccessOp::Read,
+                1,
+                nullptr,
+                gpu_config,
+                &result.consumer_time_us);
+
+            if (result.checksum != producer_checksum)
+            {
+                throw std::runtime_error(
+                    "Explicit H2D/GPU-read checksum mismatch");
+            }
+
+            result.consumer_bandwidth_gb_s = compute_bandwidth_gb_s(
+                bytes,
+                result.consumer_time_us);
+            result.end_to_end_time_us = now_us() - pipeline_start_us;
+            result.end_to_end_throughput_gb_s = compute_bandwidth_gb_s(
+                bytes,
+                result.end_to_end_time_us);
+            result.access_time_us = result.consumer_time_us;
+            result.bandwidth_gb_s = result.consumer_bandwidth_gb_s;
+        }
+
+        if (!cpu_to_gpu_pipeline)
+        {
+            result.bandwidth_gb_s = compute_transfer_bandwidth_gb_s(
+                bytes,
+                result.access_time_us,
+                direction);
+        }
 
         // ------------------------------------------------------------
         // Free phase

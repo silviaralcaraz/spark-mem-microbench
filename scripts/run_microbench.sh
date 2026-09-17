@@ -426,7 +426,7 @@ case "${MODE}" in
             | tee "${RUN_DIR}/plot_cross_device_stdout.log"
         ;;&
     explicit_copy|all)
-        for TRANSFER_PATTERN in copy_h2d copy_d2h copy_roundtrip; do
+        for TRANSFER_PATTERN in copy_h2d copy_d2h copy_roundtrip copy_h2d_gpu_read; do
             python3 "${PROJECT_ROOT}/scripts/plot_allocation_times.py" \
                 --input "${CSV_FILE}" \
                 --output-dir "${RUN_DIR}/plots/times_${TRANSFER_PATTERN}" \

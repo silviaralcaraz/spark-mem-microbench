@@ -187,7 +187,7 @@ plot_run_dir()
             time_patterns=(sequential_write sequential_read random_read random_write)
             ;;
         explicit_copy)
-            time_patterns=(copy_h2d copy_d2h copy_roundtrip)
+            time_patterns=(copy_h2d copy_d2h copy_roundtrip copy_h2d_gpu_read)
             ;;
         all)
             time_patterns=(
@@ -198,6 +198,7 @@ plot_run_dir()
                 copy_h2d
                 copy_d2h
                 copy_roundtrip
+                copy_h2d_gpu_read
             )
             ;;
         producer_consumer)

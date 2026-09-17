@@ -605,7 +605,8 @@ namespace
         {
             TransferResult result = run_explicit_transfer_benchmark(
                 exp.explicit_copy.direction,
-                size.n_bytes);
+                size.n_bytes,
+                exp.cpu_threads);
 
             row.alloc_time_us = result.alloc_time_us;
             row.h2d_time_us = result.h2d_time_us;
@@ -613,6 +614,12 @@ namespace
             row.access_time_us = result.access_time_us;
             row.free_time_us = result.free_time_us;
             row.bandwidth_gb_s = result.bandwidth_gb_s;
+            row.producer_time_us = result.producer_time_us;
+            row.consumer_time_us = result.consumer_time_us;
+            row.end_to_end_time_us = result.end_to_end_time_us;
+            row.producer_bandwidth_gb_s = result.producer_bandwidth_gb_s;
+            row.consumer_bandwidth_gb_s = result.consumer_bandwidth_gb_s;
+            row.end_to_end_throughput_gb_s = result.end_to_end_throughput_gb_s;
             row.checksum = result.checksum;
         }
         catch (const std::exception &e)
