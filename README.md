@@ -7,7 +7,7 @@ Microbenchmarks for studying memory behavior on NVIDIA DGX Spark / unified-memor
 - Experiment modes:
   - `single_device`: CPU or GPU accesses one allocation.
   - `producer_consumer`: one device produces data and the other consumes it.
-  - `explicit_copy`: H2D, D2H, and roundtrip copy baselines.
+  - `explicit_copy`: H2D, D2H, roundtrip, and CPU→H2D→GPU-read copy baselines.
 - Allocators:
   - `malloc`
   - `cudaMalloc`

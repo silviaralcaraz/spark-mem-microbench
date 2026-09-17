@@ -172,7 +172,7 @@ One explicit-copy campaign:
 
 ```bash
 MODE=explicit_copy \
-COPY_DIRECTION=h2d,d2h,roundtrip \
+COPY_DIRECTION=h2d,d2h,roundtrip,h2d_gpu_read \
 SIZE=256MiB,1GiB \
 WARMUP=5 \
 REPETITIONS=30 \
@@ -263,7 +263,7 @@ SIZE             all, one size, or a comma-separated list
 Explicit-copy filters:
 
 ```text
-COPY_DIRECTION   h2d,d2h,roundtrip,all
+COPY_DIRECTION   h2d,d2h,roundtrip,h2d_gpu_read,all
 SIZE             all, one size, or a comma-separated list
 ```
 
@@ -312,7 +312,7 @@ The `experiment_mode` column is the preferred way to identify the experiment fam
 
 `cpu_read_kernel` records the CPU read implementation used by CPU single-device read cases. `scalar` preserves the original OpenMP loop behavior. `cache_aware` uses a NEON/ASIMD sequential-read kernel with access repeats inside one OpenMP region. Random reads are skipped for `cache_aware`. Non-CPU-read cases use `not_applicable`.
 
-`producer_time_us`, `consumer_time_us`, and `end_to_end_time_us` are available for producer-consumer rows. The end-to-end interval starts before production and ends after consumption; allocation and deallocation remain separate. The corresponding bandwidth columns are `producer_bandwidth_gb_s`, `consumer_bandwidth_gb_s`, and `end_to_end_throughput_gb_s`. The producer is currently a sequential write; the consumer may be sequential or random according to `access_pattern`. Existing `access_time_us` and `bandwidth_gb_s` remain aliases for the consumer metrics in producer-consumer rows.
+`producer_time_us`, `consumer_time_us`, and `end_to_end_time_us` are available for producer-consumer and `copy_h2d_gpu_read` rows. The end-to-end interval starts before production and ends after consumption; allocation and deallocation remain separate. The corresponding bandwidth columns are `producer_bandwidth_gb_s`, `consumer_bandwidth_gb_s`, and `end_to_end_throughput_gb_s`. The producer is currently a sequential write; the consumer may be sequential or random according to `access_pattern`. Existing `access_time_us` and `bandwidth_gb_s` remain aliases for the consumer metrics in producer-consumer rows.
 
 `access_pattern` carries the concrete operation/direction label used by plots and focused analysis:
 
@@ -328,6 +328,7 @@ cross_device_gpu_write_cpu_random_read
 copy_h2d
 copy_d2h
 copy_roundtrip
+copy_h2d_gpu_read
 ```
 
 ## Analysis Scripts
