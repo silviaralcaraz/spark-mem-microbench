@@ -106,6 +106,71 @@ __global__ void gpu_random_read_kernel(const bench::data_t *data,
     atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
               static_cast<unsigned long long>(local));
 }
+/**
+ * @brief Pointer-chase read kernel with one independent chain per worker.
+ */
+__global__ void gpu_pointer_chase_read_kernel(
+    const bench::data_t *data,
+    const bench::index_t *next,
+    const bench::index_t *starts,
+    const size_t *lengths,
+    size_t chain_count,
+    uint32_t access_repeats,
+    bench::data_t *checksum)
+{
+    const size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= chain_count)
+    {
+        return;
+    }
+
+    bench::index_t index = starts[tid];
+    bench::data_t local = 0;
+
+    for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+    {
+        for (size_t step = 0; step < lengths[tid]; ++step)
+        {
+            index = next[index];
+            local += data[index];
+        }
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
+/**
+ * @brief Pointer-chase write kernel with one independent chain per worker.
+ */
+__global__ void gpu_pointer_chase_write_kernel(
+    bench::data_t *data,
+    const bench::index_t *next,
+    const bench::index_t *starts,
+    const size_t *lengths,
+    size_t chain_count,
+    bench::data_t *checksum)
+{
+    const size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= chain_count)
+    {
+        return;
+    }
+
+    bench::index_t index = starts[tid];
+    bench::data_t local = 0;
+
+    for (size_t step = 0; step < lengths[tid]; ++step)
+    {
+        index = next[index];
+        data[index] = static_cast<bench::data_t>(index) + 1;
+        local += data[index];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
 
 /**
  * @brief Random permutation write kernel.
@@ -195,7 +260,7 @@ bench::data_t gpu_run_access(bench::data_t *data,
                              AccessPattern pattern,
                              AccessOp op,
                              uint32_t access_repeats,
-                             const std::vector<bench::index_t> *indices_host,
+                             const RandomAccessPlan *random_plan,
                              const GPULaunchConfig &config,
                              double *access_time_us)
 {
@@ -211,23 +276,74 @@ bench::data_t gpu_run_access(bench::data_t *data,
     CUDA_CHECK(cudaDeviceSynchronize());
 
     bench::index_t *indices_dev = nullptr;
+    bench::index_t *next_dev = nullptr;
+    bench::index_t *starts_dev = nullptr;
+    size_t *lengths_dev = nullptr;
+    size_t chain_count = 0;
 
-    // For sharing the indexes, cudaMalloc is used to ensure GPU access (but it is not part of the benchmark payload)
+    // Random metadata is prepared and synchronized before the timed kernel.
     if (pattern == AccessPattern::Random)
     {
-        if (indices_host == nullptr || indices_host->empty())
+        if (random_plan == nullptr ||
+            random_plan->kernel == RandomKernel::NotApplicable)
         {
             CUDA_CHECK(cudaFree(checksum_dev));
-            throw std::runtime_error("Random access requires indices_host");
+            throw std::runtime_error("Random access requires a random kernel plan");
         }
 
-        CUDA_CHECK(cudaMalloc(&indices_dev,
-                              indices_host->size() * sizeof(bench::index_t)));
+        if (random_plan->kernel == RandomKernel::Shuffle)
+        {
+            if (random_plan->shuffle_indices.size() != n)
+            {
+                CUDA_CHECK(cudaFree(checksum_dev));
+                throw std::runtime_error("Shuffle plan size does not match data size");
+            }
 
-        CUDA_CHECK(cudaMemcpy(indices_dev,
-                              indices_host->data(),
-                              indices_host->size() * sizeof(bench::index_t),
-                              cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMalloc(&indices_dev,
+                                  n * sizeof(bench::index_t)));
+            CUDA_CHECK(cudaMemcpy(indices_dev,
+                                  random_plan->shuffle_indices.data(),
+                                  n * sizeof(bench::index_t),
+                                  cudaMemcpyHostToDevice));
+        }
+        else if (random_plan->kernel == RandomKernel::PointerChase)
+        {
+            const PointerChasePlan &plan = random_plan->pointer_chase;
+            chain_count = plan.chain_count();
+
+            if (plan.next.size() != n ||
+                chain_count == 0 ||
+                plan.lengths.size() != chain_count)
+            {
+                CUDA_CHECK(cudaFree(checksum_dev));
+                throw std::runtime_error("Pointer-chase plan does not match data size");
+            }
+
+            CUDA_CHECK(cudaMalloc(&next_dev,
+                                  n * sizeof(bench::index_t)));
+            CUDA_CHECK(cudaMalloc(&starts_dev,
+                                  chain_count * sizeof(bench::index_t)));
+            CUDA_CHECK(cudaMalloc(&lengths_dev,
+                                  chain_count * sizeof(size_t)));
+
+            CUDA_CHECK(cudaMemcpy(next_dev,
+                                  plan.next.data(),
+                                  n * sizeof(bench::index_t),
+                                  cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(starts_dev,
+                                  plan.starts.data(),
+                                  chain_count * sizeof(bench::index_t),
+                                  cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(lengths_dev,
+                                  plan.lengths.data(),
+                                  chain_count * sizeof(size_t),
+                                  cudaMemcpyHostToDevice));
+        }
+        else
+        {
+            CUDA_CHECK(cudaFree(checksum_dev));
+            throw std::runtime_error("Unsupported random kernel");
+        }
 
         CUDA_CHECK(cudaDeviceSynchronize());
     }
@@ -257,7 +373,9 @@ bench::data_t gpu_run_access(bench::data_t *data,
             read_repeats,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::Random && op == AccessOp::Read)
+    else if (pattern == AccessPattern::Random &&
+             op == AccessOp::Read &&
+             random_plan->kernel == RandomKernel::Shuffle)
     {
         gpu_random_read_kernel<<<config.grid_size, config.block_size>>>(
             data,
@@ -266,12 +384,39 @@ bench::data_t gpu_run_access(bench::data_t *data,
             read_repeats,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::Random && op == AccessOp::Write)
+    else if (pattern == AccessPattern::Random &&
+             op == AccessOp::Read &&
+             random_plan->kernel == RandomKernel::PointerChase)
+    {
+        gpu_pointer_chase_read_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            next_dev,
+            starts_dev,
+            lengths_dev,
+            chain_count,
+            read_repeats,
+            checksum_dev);
+    }
+    else if (pattern == AccessPattern::Random &&
+             op == AccessOp::Write &&
+             random_plan->kernel == RandomKernel::Shuffle)
     {
         gpu_random_write_kernel<<<config.grid_size, config.block_size>>>(
             data,
             indices_dev,
             n,
+            checksum_dev);
+    }
+    else if (pattern == AccessPattern::Random &&
+             op == AccessOp::Write &&
+             random_plan->kernel == RandomKernel::PointerChase)
+    {
+        gpu_pointer_chase_write_kernel<<<config.grid_size, config.block_size>>>(
+            data,
+            next_dev,
+            starts_dev,
+            lengths_dev,
+            chain_count,
             checksum_dev);
     }
     else
@@ -283,6 +428,18 @@ bench::data_t gpu_run_access(bench::data_t *data,
         if (indices_dev)
         {
             CUDA_CHECK(cudaFree(indices_dev));
+        }
+        if (next_dev)
+        {
+            CUDA_CHECK(cudaFree(next_dev));
+        }
+        if (starts_dev)
+        {
+            CUDA_CHECK(cudaFree(starts_dev));
+        }
+        if (lengths_dev)
+        {
+            CUDA_CHECK(cudaFree(lengths_dev));
         }
 
         throw std::runtime_error("Unsupported GPU access pattern/op");
@@ -305,6 +462,18 @@ bench::data_t gpu_run_access(bench::data_t *data,
     if (indices_dev)
     {
         CUDA_CHECK(cudaFree(indices_dev));
+    }
+    if (next_dev)
+    {
+        CUDA_CHECK(cudaFree(next_dev));
+    }
+    if (starts_dev)
+    {
+        CUDA_CHECK(cudaFree(starts_dev));
+    }
+    if (lengths_dev)
+    {
+        CUDA_CHECK(cudaFree(lengths_dev));
     }
 
     CUDA_CHECK(cudaFree(checksum_dev));

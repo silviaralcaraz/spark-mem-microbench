@@ -16,7 +16,7 @@ Microbenchmarks for studying memory behavior on NVIDIA DGX Spark / unified-memor
   - `mallocPlusCudaHostRegistered`
 - Access orders and operations:
   - sequential read/write
-  - random read/write with deterministic shuffled permutations
+  - random read/write using a deterministic shuffle or pointer-chase kernel
 - CPU thread-count sweeps for CPU operations using OpenMP. In producer-consumer cases, the count applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU.
 - Managed-memory policies:
   - no prefetch
@@ -77,6 +77,12 @@ CPU_THREADS=1,10,20 ACCESS_REPEATS=1 SIZE=8KiB,12MiB,256MiB,512MiB,1GiB,4GiB,8Gi
 WARMUP=1 REPETITIONS=3 \
 ./scripts/run_microbench.sh
 ```
+
+Select the random implementation with `RANDOM_KERNEL=shuffle`,
+`RANDOM_KERNEL=pointer_chase`, or `RANDOM_KERNEL=all`. Pointer-chase chain
+count defaults to `auto` (CPU threads on CPU cases; launch geometry and a
+minimum useful chain length on GPU cases) and can be overridden with
+`POINTER_CHASE_CHAINS=N`.
 
 Small smoke campaign with plots for small sizes:
 

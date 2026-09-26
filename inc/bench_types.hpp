@@ -29,6 +29,12 @@ enum class AccessPattern
     Random
 };
 
+enum class RandomKernel
+{
+    NotApplicable,
+    Shuffle,
+    PointerChase
+};
 enum class AccessOp
 {
     Read,
@@ -126,6 +132,7 @@ struct BenchmarkRow
     std::string experiment_mode;
     std::string allocator;
     std::string access_device;
+    std::string random_kernel = "not_applicable";
     std::string access_pattern;
     std::string touch_mode;
     std::string managed_policy;
@@ -133,6 +140,7 @@ struct BenchmarkRow
     uint32_t cpu_threads = 0;
     uint32_t access_repeats = 1;
     std::string cpu_read_kernel = "not_applicable";
+    size_t pointer_chase_chains = 0;
     size_t size_bytes = 0;
     std::string size_label;
     int repetition = 0;

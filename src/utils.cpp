@@ -91,6 +91,20 @@ std::string cpu_read_kernel_to_string(CpuReadKernel kernel)
 
     return "unknown";
 }
+std::string random_kernel_to_string(RandomKernel kernel)
+{
+    switch (kernel)
+    {
+    case RandomKernel::NotApplicable:
+        return "not_applicable";
+    case RandomKernel::Shuffle:
+        return "shuffle";
+    case RandomKernel::PointerChase:
+        return "pointer_chase";
+    }
+
+    return "unknown";
+}
 
 std::string size_label(size_t bytes)
 {

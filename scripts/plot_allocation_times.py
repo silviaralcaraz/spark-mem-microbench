@@ -31,6 +31,10 @@ def label_for_row(row: pd.Series) -> str:
 
     if row["managed_policy"] != "not_applicable":
         base += f" | {row['managed_policy']}"
+    if row.get("random_kernel", "not_applicable") != "not_applicable":
+        base += f" | random={row['random_kernel']}"
+    if int(row.get("pointer_chase_chains", 0)) > 0:
+        base += f" | chains={int(row['pointer_chase_chains'])}"
 
     return base
 
@@ -43,6 +47,8 @@ def plot_metric(summary: pd.DataFrame, metric: str, ylabel: str, output_file: Pa
         "access_device",
         "touch_mode",
         "managed_policy",
+        "random_kernel",
+        "pointer_chase_chains",
     ]
 
     for combo, combo_df in summary.groupby(combo_cols):
@@ -122,6 +128,10 @@ def main() -> None:
     output_dir = Path(args.output_dir)
 
     df = pd.read_csv(input_path)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
     df = filter_by_mode(df, args.mode)
 
@@ -164,6 +174,8 @@ def main() -> None:
         "access_device",
         "touch_mode",
         "managed_policy",
+        "random_kernel",
+        "pointer_chase_chains",
         "size_label",
         "size_order",
     ]

@@ -22,6 +22,16 @@ ALLOCATOR_LABELS = {
     "mallocPlusCudaHostRegistered": "malloc+register",
 }
 
+
+def sanitize_filename(value: str) -> str:
+    return (
+        str(value)
+        .replace(" ", "_")
+        .replace("/", "-")
+        .replace(":", "-")
+        .replace("+", "plus")
+    )
+
 PATTERN_LABELS = {
     "sequential_read": "Sequential read",
     "random_read": "Random read",
@@ -79,6 +89,10 @@ def ordered(values, preferred=None):
 
 def prepare_df(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
     required = {
         "cpu_threads",
         "allocator",
@@ -106,13 +120,15 @@ def prepare_df(path: Path) -> pd.DataFrame:
     return df
 
 
-def pivot_bandwidth(df: pd.DataFrame, pattern: str, allocator: str, touch: str, policy: str):
+def pivot_bandwidth(df: pd.DataFrame, pattern: str, allocator: str, touch: str, policy: str, random_kernel: str | None = None):
     part = df[
         (df["access_pattern"] == pattern)
         & (df["allocator"] == allocator)
         & (df["touch_mode"] == touch)
         & (df["managed_policy"] == policy)
     ].copy()
+    if random_kernel is not None:
+        part = part[part["random_kernel"] == random_kernel].copy()
     if part.empty:
         return None
 
@@ -127,8 +143,8 @@ def pivot_bandwidth(df: pd.DataFrame, pattern: str, allocator: str, touch: str, 
     return table
 
 
-def pivot_speedup(df: pd.DataFrame, pattern: str, allocator: str, touch: str, policy: str):
-    bw = pivot_bandwidth(df, pattern, allocator, touch, policy)
+def pivot_speedup(df: pd.DataFrame, pattern: str, allocator: str, touch: str, policy: str, random_kernel: str | None = None):
+    bw = pivot_bandwidth(df, pattern, allocator, touch, policy, random_kernel)
     if bw is None or 1 not in bw.index:
         return None
     base = bw.loc[1]
@@ -194,14 +210,14 @@ def table_range(tables):
     return lo, hi
 
 
-def save_read_figure(df, output_dir: Path, metric: str, pattern: str):
+def save_read_figure(df, output_dir: Path, metric: str, pattern: str, random_kernel: str | None = None):
     tables = []
     allocators = ordered(df["allocator"].unique(), ALLOCATOR_ORDER)
     for allocator in allocators:
         if metric == "bandwidth":
-            table = pivot_bandwidth(df, pattern, allocator, "warm", "no_prefetch")
+            table = pivot_bandwidth(df, pattern, allocator, "warm", "no_prefetch", random_kernel)
         else:
-            table = pivot_speedup(df, pattern, allocator, "warm", "no_prefetch")
+            table = pivot_speedup(df, pattern, allocator, "warm", "no_prefetch", random_kernel)
         tables.append((allocator, table))
 
     tables = [(a, t) for a, t in tables if t is not None]
@@ -231,17 +247,19 @@ def save_read_figure(df, output_dir: Path, metric: str, pattern: str):
     for ax in axes[len(tables):]:
         ax.axis("off")
 
-    fig.suptitle(f"{PATTERN_LABELS[pattern]} - {'bandwidth' if metric == 'bandwidth' else 'speedup vs 1 thread'}", fontsize=12)
+    kernel_suffix = "" if random_kernel is None else f" | random={random_kernel}"
+    fig.suptitle(f"{PATTERN_LABELS[pattern]}{kernel_suffix} - {'bandwidth' if metric == 'bandwidth' else 'speedup vs 1 thread'}", fontsize=12)
     color_label = "Bandwidth [GB/s]" if metric == "bandwidth" else "Speedup [x]"
     fig.colorbar(image, ax=axes.tolist(), shrink=0.86, label=color_label)
 
-    output = output_dir / f"cpu_threads_{metric}_{pattern}.png"
+    output_suffix = "" if random_kernel is None else f"_{sanitize_filename(random_kernel)}"
+    output = output_dir / f"cpu_threads_{metric}_{pattern}{output_suffix}.png"
     fig.savefig(output, dpi=220)
     plt.close(fig)
     print(f"Saved: {output}")
 
 
-def save_write_figure(df, output_dir: Path, metric: str, pattern: str):
+def save_write_figure(df, output_dir: Path, metric: str, pattern: str, random_kernel: str | None = None):
     allocators = ordered(df["allocator"].unique(), ALLOCATOR_ORDER)
     tables = {}
     valid_tables = []
@@ -249,9 +267,9 @@ def save_write_figure(df, output_dir: Path, metric: str, pattern: str):
     for allocator in allocators:
         for touch, policy, label in WRITE_CONDITIONS:
             if metric == "bandwidth":
-                table = pivot_bandwidth(df, pattern, allocator, touch, policy)
+                table = pivot_bandwidth(df, pattern, allocator, touch, policy, random_kernel)
             else:
-                table = pivot_speedup(df, pattern, allocator, touch, policy)
+                table = pivot_speedup(df, pattern, allocator, touch, policy, random_kernel)
             tables[(allocator, label)] = table
             if table is not None:
                 valid_tables.append(table)
@@ -297,11 +315,13 @@ def save_write_figure(df, output_dir: Path, metric: str, pattern: str):
             else:
                 ax.set_ylabel("threads", fontsize=9)
 
-    fig.suptitle(f"{PATTERN_LABELS[pattern]} - {'bandwidth' if metric == 'bandwidth' else 'speedup vs 1 thread'}", fontsize=12)
+    kernel_suffix = "" if random_kernel is None else f" | random={random_kernel}"
+    fig.suptitle(f"{PATTERN_LABELS[pattern]}{kernel_suffix} - {'bandwidth' if metric == 'bandwidth' else 'speedup vs 1 thread'}", fontsize=12)
     color_label = "Bandwidth [GB/s]" if metric == "bandwidth" else "Speedup [x]"
     fig.colorbar(image, ax=axes.ravel().tolist(), shrink=0.88, label=color_label)
 
-    output = output_dir / f"cpu_threads_{metric}_{pattern}.png"
+    output_suffix = "" if random_kernel is None else f"_{sanitize_filename(random_kernel)}"
+    output = output_dir / f"cpu_threads_{metric}_{pattern}{output_suffix}.png"
     fig.savefig(output, dpi=220)
     plt.close(fig)
     print(f"Saved: {output}")
@@ -318,11 +338,19 @@ def main():
 
     df = prepare_df(Path(args.input))
 
+    random_kernels = sorted(
+        str(kernel)
+        for kernel in df["random_kernel"].dropna().unique()
+        if str(kernel) != "not_applicable"
+    )
+
     for metric in ["bandwidth", "speedup"]:
-        for pattern in ["sequential_read", "random_read"]:
-            save_read_figure(df, output_dir, metric, pattern)
-        for pattern in ["sequential_write", "random_write"]:
-            save_write_figure(df, output_dir, metric, pattern)
+        save_read_figure(df, output_dir, metric, "sequential_read")
+        for random_kernel in random_kernels:
+            save_read_figure(df, output_dir, metric, "random_read", random_kernel)
+        save_write_figure(df, output_dir, metric, "sequential_write")
+        for random_kernel in random_kernels:
+            save_write_figure(df, output_dir, metric, "random_write", random_kernel)
 
 
 if __name__ == "__main__":

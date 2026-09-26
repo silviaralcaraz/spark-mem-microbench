@@ -182,3 +182,133 @@ bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n, uint32_t
 
     return checksum;
 }
+
+namespace
+{
+void validate_pointer_chase_plan(const PointerChasePlan &plan)
+{
+    if (plan.next.empty() ||
+        plan.starts.empty() ||
+        plan.starts.size() != plan.lengths.size())
+    {
+        throw std::runtime_error("Invalid pointer-chase plan");
+    }
+
+    for (size_t chain = 0; chain < plan.chain_count(); ++chain)
+    {
+        if (plan.lengths[chain] == 0 ||
+            static_cast<size_t>(plan.starts[chain]) >= plan.next.size())
+        {
+            throw std::runtime_error("Invalid pointer-chase chain");
+        }
+    }
+}
+} // namespace
+
+bench::data_t cpu_pointer_chase_read(
+    const bench::data_t *data,
+    const PointerChasePlan &plan,
+    uint32_t cpu_threads,
+    uint32_t access_repeats)
+{
+    validate_pointer_chase_plan(plan);
+
+    bench::data_t checksum = 0;
+    const auto chain_count = static_cast<std::int64_t>(plan.chain_count());
+
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t chain = 0; chain < chain_count; ++chain)
+    {
+        const size_t chain_id = static_cast<size_t>(chain);
+        bench::index_t index = plan.starts[chain_id];
+        bench::data_t local = 0;
+
+        for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+        {
+            for (size_t step = 0; step < plan.lengths[chain_id]; ++step)
+            {
+                index = plan.next[index];
+                local += data[index];
+            }
+        }
+
+        checksum += local;
+    }
+
+    return checksum;
+}
+
+bench::data_t cpu_pointer_chase_write(
+    bench::data_t *data,
+    const PointerChasePlan &plan,
+    uint32_t cpu_threads)
+{
+    validate_pointer_chase_plan(plan);
+
+    bench::data_t checksum = 0;
+    const auto chain_count = static_cast<std::int64_t>(plan.chain_count());
+
+#pragma omp parallel for schedule(static) num_threads(cpu_threads) reduction(+ : checksum)
+    for (std::int64_t chain = 0; chain < chain_count; ++chain)
+    {
+        const size_t chain_id = static_cast<size_t>(chain);
+        bench::index_t index = plan.starts[chain_id];
+        bench::data_t local = 0;
+
+        for (size_t step = 0; step < plan.lengths[chain_id]; ++step)
+        {
+            index = plan.next[index];
+            data[index] = static_cast<bench::data_t>(index) + 1;
+            local += data[index];
+        }
+
+        checksum += local;
+    }
+
+    return checksum;
+}
+
+PointerChasePlan make_pointer_chase_plan(size_t n, uint64_t seed, size_t chain_count)
+{
+    if (n == 0)
+    {
+        throw std::runtime_error("Pointer-chase plan requires n > 0");
+    }
+
+    if (chain_count == 0)
+    {
+        throw std::runtime_error("Pointer-chase chain count must be > 0");
+    }
+
+    chain_count = std::min(chain_count, n);
+
+    const std::vector<bench::index_t> order = make_random_indices(n, seed);
+
+    PointerChasePlan plan;
+    plan.next.resize(n);
+    plan.starts.resize(chain_count);
+    plan.lengths.resize(chain_count);
+
+    const size_t base_length = n / chain_count;
+    const size_t remainder = n % chain_count;
+
+    for (size_t chain = 0; chain < chain_count; ++chain)
+    {
+        const size_t begin =
+            base_length * chain + std::min(chain, remainder);
+        const size_t end =
+            base_length * (chain + 1) + std::min(chain + 1, remainder);
+
+        plan.starts[chain] = order[begin];
+        plan.lengths[chain] = end - begin;
+
+        for (size_t position = begin; position < end; ++position)
+        {
+            const size_t next_position =
+                position + 1 < end ? position + 1 : begin;
+            plan.next[order[position]] = order[next_position];
+        }
+    }
+
+    return plan;
+}

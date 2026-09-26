@@ -393,6 +393,27 @@ CpuReadKernel parse_cpu_read_kernel(const std::string &value)
         "Invalid CPU read kernel: " + value +
         ". Valid values: scalar, cache_aware");
 }
+RandomKernel parse_random_kernel(const std::string &value)
+{
+    std::string v = to_lower(trim(value));
+
+    if (v == "shuffle" || v == "permutation")
+    {
+        return RandomKernel::Shuffle;
+    }
+
+    if (v == "pointer_chase" ||
+        v == "pointer-chase" ||
+        v == "pointerchase" ||
+        v == "chase")
+    {
+        return RandomKernel::PointerChase;
+    }
+
+    throw std::runtime_error(
+        "Invalid random kernel: " + value +
+        ". Valid values: shuffle, pointer_chase");
+}
 
 size_t parse_size_bytes(const std::string &value)
 {
@@ -622,6 +643,20 @@ std::vector<uint32_t> parse_access_repeats_list(const std::string &value)
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }
+std::vector<RandomKernel> parse_random_kernel_list(const std::string &value)
+{
+    if (is_all_token(value))
+    {
+        return {RandomKernel::Shuffle, RandomKernel::PointerChase};
+    }
+
+    std::vector<RandomKernel> result;
+    for (const std::string &item : split_csv_list(value))
+    {
+        result.push_back(parse_random_kernel(item));
+    }
+    return result;
+}
 
 
 std::vector<TouchMode> parse_touch_list(const std::string &value)
@@ -741,6 +776,14 @@ void print_help(const char *program_name)
         << "      CPU read implementation for CPU single-device read cases. Default: scalar.\n"
         << "      cache_aware uses NEON/ASIMD for sequential reads and skips random reads.\n"
         << "\n"
+        << "  --random-kernel <all|list>\n"
+        << "      Random implementation for random-access cases. Default: shuffle.\n"
+        << "      Valid values: shuffle, pointer_chase, all.\n"
+        << "      all expands to shuffle,pointer_chase.\n"
+        << "\n"
+        << "  --pointer-chase-chains <auto|N>\n"
+        << "      Pointer-chase chain count. Default: auto.\n"
+        << "      auto follows the CPU thread count or GPU launch geometry.\n"
         << "  --allocator <all|list>\n"
         << "      Valid values:\n"
         << "        malloc\n"
@@ -903,6 +946,11 @@ void validate_config(const BenchmarkConfig &config)
         throw std::runtime_error("at least one consumer device is required");
     }
 
+    if (config.random_kernels.empty())
+    {
+        throw std::runtime_error("at least one random kernel is required");
+    }
+
     if (config.access_patterns.empty())
     {
         throw std::runtime_error("at least one access pattern is required");
@@ -999,6 +1047,37 @@ BenchmarkConfig parse_args(int argc, char **argv)
                 throw std::invalid_argument("--cpu-threads requires a value");
             }
             config.cpu_threads = parse_cpu_threads_list(argv[++i]);
+        }
+        else if (arg == "--random-kernel")
+        {
+            config.random_kernels = parse_random_kernel_list(require_value(arg));
+        }
+        else if (arg == "--pointer-chase-chains")
+        {
+            const std::string value = to_lower(trim(require_value(arg)));
+            if (value == "auto" || value == "0")
+            {
+                config.pointer_chase_chains = 0;
+            }
+            else
+            {
+                try
+                {
+                    config.pointer_chase_chains =
+                        static_cast<size_t>(std::stoull(value));
+                }
+                catch (const std::exception &)
+                {
+                    throw std::invalid_argument(
+                        "--pointer-chase-chains must be auto or a positive integer");
+                }
+
+                if (config.pointer_chase_chains == 0)
+                {
+                    throw std::invalid_argument(
+                        "--pointer-chase-chains must be auto or a positive integer");
+                }
+            }
         }
         else if (arg == "--access-repeats")
         {
@@ -1167,6 +1246,13 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                     {
                         continue;
                     }
+                    const std::vector<RandomKernel> random_kernel_options =
+                        pattern == AccessPattern::Random
+                            ? config.random_kernels
+                            : std::vector<RandomKernel>{RandomKernel::NotApplicable};
+
+                    for (RandomKernel random_kernel : random_kernel_options)
+                    {
 
                     ExperimentCase candidate{};
                     candidate.mode = ExperimentMode::SingleDevice;
@@ -1217,6 +1303,8 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                                             device == AccessDevice::CPU && op == AccessOp::Read
                                                 ? config.cpu_read_kernel
                                                 : CpuReadKernel::NotApplicable;
+                                        exp.random_kernel = random_kernel;
+                                        exp.pointer_chase_chains = config.pointer_chase_chains;
 
                                         exp.single_device = {
                                             device,
@@ -1231,6 +1319,7 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -1269,6 +1358,13 @@ static void generate_producer_consumer_cases(
                 {
                     continue;
                 }
+                const std::vector<RandomKernel> random_kernel_options =
+                    consumer_pattern == AccessPattern::Random
+                        ? config.random_kernels
+                        : std::vector<RandomKernel>{RandomKernel::NotApplicable};
+
+                for (RandomKernel random_kernel : random_kernel_options)
+                {
 
                 for (size_t size : config.sizes)
                 {
@@ -1283,11 +1379,14 @@ static void generate_producer_consumer_cases(
                         exp.random_seed = config.random_seed;
                         exp.cpu_threads = cpu_threads;
                         exp.producer_consumer = spec;
+                        exp.random_kernel = random_kernel;
+                        exp.pointer_chase_chains = config.pointer_chase_chains;
 
                         cases.push_back(exp);
                     }
                 }
             }
+                }
         }
     }
 }
@@ -1302,29 +1401,43 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
 {
     for (CopyDirection direction : config.copy_directions)
     {
-        ExperimentCase candidate{};
-        candidate.mode = ExperimentMode::ExplicitCopy;
-        candidate.explicit_copy = {direction};
+        const std::vector<AccessPattern> pattern_options =
+            direction == CopyDirection::H2DThenGPURead
+                ? config.access_patterns
+                : std::vector<AccessPattern>{AccessPattern::Sequential};
 
-
-        for (size_t size : config.sizes)
+        for (AccessPattern consumer_pattern : pattern_options)
         {
-            const std::vector<uint32_t> cpu_thread_options =
-                direction == CopyDirection::H2DThenGPURead
-                    ? config.cpu_threads
-                    : std::vector<uint32_t>{0};
+            const std::vector<RandomKernel> random_kernel_options =
+                consumer_pattern == AccessPattern::Random
+                    ? config.random_kernels
+                    : std::vector<RandomKernel>{RandomKernel::NotApplicable};
 
-            for (uint32_t cpu_threads : cpu_thread_options)
+            for (RandomKernel random_kernel : random_kernel_options)
             {
-                ExperimentCase exp{};
-                exp.mode = ExperimentMode::ExplicitCopy;
-                exp.allocator = MemAllocator::CudaMalloc;
-                exp.size_bytes = size;
-                exp.random_seed = config.random_seed;
-                exp.cpu_threads = cpu_threads;
-                exp.explicit_copy = {direction};
+                for (size_t size : config.sizes)
+                {
+                    const std::vector<uint32_t> cpu_thread_options =
+                        direction == CopyDirection::H2DThenGPURead
+                            ? config.cpu_threads
+                            : std::vector<uint32_t>{0};
 
-                cases.push_back(exp);
+                    for (uint32_t cpu_threads : cpu_thread_options)
+                    {
+                        ExperimentCase exp{};
+                        exp.mode = ExperimentMode::ExplicitCopy;
+                        exp.allocator = MemAllocator::CudaMalloc;
+                        exp.size_bytes = size;
+                        exp.random_seed = config.random_seed;
+                        exp.cpu_threads = cpu_threads;
+                        exp.access_repeats = 1;
+                        exp.random_kernel = random_kernel;
+                        exp.pointer_chase_chains = config.pointer_chase_chains;
+                        exp.explicit_copy = {direction, consumer_pattern};
+
+                        cases.push_back(exp);
+                    }
+                }
             }
         }
     }

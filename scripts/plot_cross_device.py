@@ -42,6 +42,10 @@ def main():
     args = parser.parse_args()
     
     df = pd.read_csv(args.input)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
     df = filter_producer_consumer_rows(df, args.mode)
 
@@ -81,6 +85,8 @@ def main():
     group_cols = [
         "access_pattern",
         "allocator",
+        "random_kernel",
+        "pointer_chase_chains",
         "managed_policy",
         "size_label",
     ]
@@ -161,14 +167,22 @@ def main():
         fig, axes = plt.subplots(1, len(metrics), figsize=(6 * len(metrics), 5), squeeze=False)
         axes = axes[0]
 
+        plot_group_cols = ["access_pattern", "allocator", "random_kernel", "pointer_chase_chains"]
+        if show_threads:
+            plot_group_cols.append("cpu_threads")
+
         for axis, (column, metric_title) in zip(axes, metrics):
-            for keys, group in summary.groupby(["access_pattern", "allocator", "cpu_threads"] if show_threads else ["access_pattern", "allocator"], dropna=False):
+            for _, group in summary.groupby(plot_group_cols, dropna=False):
+                first_row = group.iloc[0]
+                pattern = first_row["access_pattern"]
+                label_parts = [pattern_names.get(pattern, pattern), str(first_row["allocator"])]
+                if first_row["random_kernel"] != "not_applicable":
+                    label_parts.append(f"random={first_row['random_kernel']}")
+                if int(first_row["pointer_chase_chains"]) > 0:
+                    label_parts.append(f"chains={int(first_row['pointer_chase_chains'])}")
                 if show_threads:
-                    pattern, allocator, threads = keys
-                    label = f"{pattern_names.get(pattern, pattern)} | {allocator} | threads={int(threads)}"
-                else:
-                    pattern, allocator = keys
-                    label = f"{pattern_names.get(pattern, pattern)} | {allocator}"
+                    label_parts.append(f"threads={int(first_row['cpu_threads'])}")
+                label = " | ".join(label_parts)
                 group = group.sort_values("size_order")
                 axis.plot(group["size_label"], group[column] * scale, marker="o", label=label)
 

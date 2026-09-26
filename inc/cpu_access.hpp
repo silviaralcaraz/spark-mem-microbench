@@ -19,11 +19,20 @@
 #include <omp.h>
 
 #include "constants.hpp"
+#include "random_access.hpp"
 
 bench::data_t cpu_sequential_write(bench::data_t *data, size_t n, uint32_t cpu_threads);
 bench::data_t cpu_sequential_read(const bench::data_t *data, size_t n, uint32_t cpu_threads);
 bench::data_t cpu_sequential_read_cache_aware(const bench::data_t *data, size_t n, uint32_t cpu_threads, uint32_t access_repeats);
 bench::data_t cpu_random_read(const bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
+bench::data_t cpu_pointer_chase_read(const bench::data_t *data,
+                                     const PointerChasePlan &plan,
+                                     uint32_t cpu_threads,
+                                     uint32_t access_repeats);
+bench::data_t cpu_pointer_chase_write(bench::data_t *data,
+                                      const PointerChasePlan &plan,
+                                      uint32_t cpu_threads);
+PointerChasePlan make_pointer_chase_plan(size_t n, uint64_t seed, size_t chain_count);
 bench::data_t cpu_random_write(bench::data_t *data, const std::vector<bench::index_t> &indices, uint32_t cpu_threads);
 bench::data_t cpu_read_gpu_written(const bench::data_t *data, size_t n, uint32_t cpu_threads);
 std::vector<bench::index_t> make_random_indices(size_t n, uint64_t seed);

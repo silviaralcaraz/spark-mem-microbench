@@ -102,6 +102,13 @@ def main() -> None:
     df = pd.read_csv(input_path)
     validate_columns(df)
 
+    # Keep older CSVs readable while ensuring new random implementations are
+    # always separated in the summary grouping.
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
+
     df["warmup"] = parse_bool_series(df["warmup"])
 
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
@@ -160,9 +167,11 @@ def main() -> None:
     group_cols.extend([
         "allocator",
         "access_device",
+        "random_kernel",
         "access_pattern",
         "touch_mode",
         "managed_policy",
+        "pointer_chase_chains",
         "size_label",
         "size_order",
     ])

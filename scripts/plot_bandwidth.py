@@ -58,6 +58,10 @@ def label_value(row: pd.Series, column: str) -> str:
         return f"threads={int(row[column])}"
     if column == "cpu_read_kernel":
         return f"kernel={row[column]}"
+    if column == "random_kernel":
+        return f"random={row[column]}"
+    if column == "pointer_chase_chains":
+        return f"chains={int(row[column])}"
     return str(row[column])
 
 
@@ -114,6 +118,9 @@ def bandwidth_label_cols(df: pd.DataFrame, candidate_cols: list[str]) -> list[st
 
     if "cpu_read_kernel" in df.columns and should_show_column(df, "cpu_read_kernel"):
         label_cols.append("cpu_read_kernel")
+
+    if "random_kernel" in df.columns and should_show_column(df, "random_kernel"):
+        label_cols.append("random_kernel")
 
     return label_cols
 
@@ -250,6 +257,11 @@ def main() -> None:
 
     df = pd.read_csv(input_path)
 
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
+
     if "warmup" not in df.columns:
         raise RuntimeError("Input CSV is missing required column: warmup")
 
@@ -285,11 +297,15 @@ def main() -> None:
         "allocator",
         "access_device",
         "access_pattern",
+        "random_kernel",
         "touch_mode",
         "managed_policy",
         "size_label",
         "size_order",
     ]
+
+    # The automatic chain count changes with buffer size, so it must not
+    # split one allocator/kernel curve into one-point series.
 
     if "experiment_mode" in df.columns:
         group_cols.insert(0, "experiment_mode")

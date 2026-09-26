@@ -191,6 +191,8 @@ SIZE             all, one size, or a comma-separated list
 WARMUP           warmup repetitions per experiment case
 REPETITIONS      measured repetitions per experiment case
 RANDOM_SEED      deterministic random-access seed
+RANDOM_KERNEL    shuffle, pointer_chase, or all
+POINTER_CHASE_CHAINS  auto or an explicit positive chain count
 DRY_RUN          1 previews the expanded campaign without running kernels
 VERBOSE          1 prints detailed benchmark progress
 LARGE_ONLY       1 plots only sizes >= 16MiB, 0 plots all sizes
@@ -288,6 +290,7 @@ Raw benchmark CSVs include:
 
 ```text
 experiment_mode
+random_kernel
 cpu_threads
 access_repeats
 cpu_read_kernel
@@ -299,6 +302,7 @@ managed_policy
 size_bytes
 size_label
 random_seed
+pointer_chase_chains
 timing columns
 status
 memory metadata columns
@@ -311,6 +315,13 @@ The `experiment_mode` column is the preferred way to identify the experiment fam
 `access_repeats` records repeated measured accesses inside one single-device read experiment. Writes, producer-consumer cases, and explicit-copy baselines use `1`. Bandwidth is computed with `size_bytes * access_repeats` for these repeated reads.
 
 `cpu_read_kernel` records the CPU read implementation used by CPU single-device read cases. `scalar` preserves the original OpenMP loop behavior. `cache_aware` uses a NEON/ASIMD sequential-read kernel with access repeats inside one OpenMP region. Random reads are skipped for `cache_aware`. Non-CPU-read cases use `not_applicable`.
+
+`random_kernel` records the random implementation: `shuffle` uses a
+deterministic random permutation, while `pointer_chase` follows linked cycles
+through a `next[]` index array. Non-random rows use `not_applicable`.
+`pointer_chase_chains` records the actual number of independent chains used;
+it is zero for shuffle and non-random rows. Summaries and campaign merges keep
+these dimensions separate.
 
 `producer_time_us`, `consumer_time_us`, and `end_to_end_time_us` are available for producer-consumer and `copy_h2d_gpu_read` rows. The end-to-end interval starts before production and ends after consumption; allocation and deallocation remain separate. The corresponding bandwidth columns are `producer_bandwidth_gb_s`, `consumer_bandwidth_gb_s`, and `end_to_end_throughput_gb_s`. The producer is currently a sequential write; the consumer may be sequential or random according to `access_pattern`. Existing `access_time_us` and `bandwidth_gb_s` remain aliases for the consumer metrics in producer-consumer rows.
 

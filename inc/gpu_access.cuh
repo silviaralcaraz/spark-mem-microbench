@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <vector>
 #include "bench_types.hpp"
+#include "random_access.hpp"
 #include "cuda_check.hpp"
 
 struct GPULaunchConfig
@@ -41,7 +42,7 @@ bench::data_t gpu_run_access(
     AccessPattern pattern,
     AccessOp op,
     uint32_t access_repeats,
-    const std::vector<bench::index_t>* indices_host,
+    const RandomAccessPlan* random_plan,
     const GPULaunchConfig& config,
     double* access_time_us
 );

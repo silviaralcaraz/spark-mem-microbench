@@ -15,9 +15,11 @@ KEY_CANDIDATES = [
     "cpu_read_kernel",
     "allocator",
     "access_device",
+    "random_kernel",
     "access_pattern",
     "touch_mode",
     "managed_policy",
+    "pointer_chase_chains",
     "size_label",
     "random_seed",
 ]

@@ -31,7 +31,7 @@ namespace
         return size;
     }
 
-    static bool uses_random_indices(const ExperimentCase &exp)
+    static bool uses_random_access(const ExperimentCase &exp)
     {
         switch (exp.mode)
         {
@@ -40,21 +40,87 @@ namespace
         case ExperimentMode::ProducerConsumer:
             return exp.producer_consumer.consumer_pattern == AccessPattern::Random;
         case ExperimentMode::ExplicitCopy:
-            return false;
+            return exp.explicit_copy.direction == CopyDirection::H2DThenGPURead &&
+                   exp.explicit_copy.consumer_pattern == AccessPattern::Random;
         }
 
         return false;
     }
 
-    static const std::vector<bench::index_t> &require_random_indices(
-        const std::vector<bench::index_t> *random_indices)
+    static const RandomAccessPlan &require_random_plan(
+        const RandomAccessPlan *random_plan)
     {
-        if (random_indices == nullptr)
+        if (random_plan == nullptr)
         {
-            throw std::runtime_error("Random access requires prepared indices");
+            throw std::runtime_error("Random access requires a prepared plan");
         }
 
-        return *random_indices;
+        return *random_plan;
+    }
+
+    static size_t default_pointer_chase_chains(
+        const ExperimentCase &exp,
+        size_t n,
+        const GPULaunchConfig &gpu_config)
+    {
+        if (n == 0)
+        {
+            return 0;
+        }
+
+        if (exp.pointer_chase_chains > 0)
+        {
+            return std::min(exp.pointer_chase_chains, n);
+        }
+
+        if (access_device_for_case(exp) == AccessDevice::CPU)
+        {
+            return std::min(
+                n,
+                static_cast<size_t>(std::max<uint32_t>(1, exp.cpu_threads)));
+        }
+
+        const size_t launched_threads =
+            static_cast<size_t>(gpu_config.grid_size) *
+            static_cast<size_t>(gpu_config.block_size);
+        const size_t minimum_chain_length = 1024;
+        const size_t length_limited_chains =
+            std::max<size_t>(1, n / minimum_chain_length);
+
+        return std::min(
+            n,
+            std::min(std::max<size_t>(1, launched_threads), length_limited_chains));
+    }
+
+    static RandomAccessPlan make_random_access_plan(
+        const ExperimentCase &exp,
+        size_t n,
+        const GPULaunchConfig &gpu_config)
+    {
+        if (!uses_random_access(exp))
+        {
+            throw std::runtime_error("Random plan requested for non-random case");
+        }
+
+        RandomAccessPlan plan;
+        plan.kernel = exp.random_kernel;
+
+        if (plan.kernel == RandomKernel::Shuffle)
+        {
+            plan.shuffle_indices = make_random_indices(n, exp.random_seed);
+            return plan;
+        }
+
+        if (plan.kernel == RandomKernel::PointerChase)
+        {
+            plan.pointer_chase = make_pointer_chase_plan(
+                n,
+                exp.random_seed,
+                default_pointer_chase_chains(exp, n, gpu_config));
+            return plan;
+        }
+
+        throw std::runtime_error("Random case has no random kernel selected");
     }
 
     static BenchmarkRow make_initial_row(const ExperimentCase &exp,
@@ -66,6 +132,7 @@ namespace
         row.experiment_mode = experiment_mode_to_string(exp.mode);
         row.allocator = allocator_to_string(exp.allocator);
         row.access_device = device_to_string(access_device_for_case(exp));
+        row.random_kernel = random_kernel_to_string(exp.random_kernel);
         row.cpu_threads = exp.cpu_threads;
         row.access_repeats = exp.access_repeats;
         row.cpu_read_kernel = cpu_read_kernel_to_string(exp.cpu_read_kernel);
@@ -232,7 +299,7 @@ namespace
                                               CpuReadKernel cpu_read_kernel,
                                               double *access_time_us,
                                               uint32_t cpu_threads,
-                                              const std::vector<bench::index_t> *random_indices)
+                                              const RandomAccessPlan *random_plan)
     {
         if (access_time_us == nullptr)
         {
@@ -280,7 +347,7 @@ namespace
                 cpu_sequential_write(data, n, cpu_threads);
             }
 
-            const auto &indices = require_random_indices(random_indices);
+            const RandomAccessPlan &plan = require_random_plan(random_plan);
 
             if (cpu_read_kernel == CpuReadKernel::CacheAware)
             {
@@ -289,9 +356,27 @@ namespace
 
             double a0 = now_us();
             bench::data_t checksum = 0;
-            for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+            if (plan.kernel == RandomKernel::Shuffle)
             {
-                checksum += cpu_random_read(data, indices, cpu_threads);
+                for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
+                {
+                    checksum += cpu_random_read(
+                        data,
+                        plan.shuffle_indices,
+                        cpu_threads);
+                }
+            }
+            else if (plan.kernel == RandomKernel::PointerChase)
+            {
+                checksum = cpu_pointer_chase_read(
+                    data,
+                    plan.pointer_chase,
+                    cpu_threads,
+                    access_repeats);
+            }
+            else
+            {
+                throw std::runtime_error("Unsupported CPU random kernel");
             }
             double a1 = now_us();
             *access_time_us = a1 - a0;
@@ -300,10 +385,28 @@ namespace
 
         if (pattern == AccessPattern::Random && op == AccessOp::Write)
         {
-            const auto &indices = require_random_indices(random_indices);
+            const RandomAccessPlan &plan = require_random_plan(random_plan);
 
             double a0 = now_us();
-            bench::data_t checksum = cpu_random_write(data, indices, cpu_threads);
+            bench::data_t checksum = 0;
+            if (plan.kernel == RandomKernel::Shuffle)
+            {
+                checksum = cpu_random_write(
+                    data,
+                    plan.shuffle_indices,
+                    cpu_threads);
+            }
+            else if (plan.kernel == RandomKernel::PointerChase)
+            {
+                checksum = cpu_pointer_chase_write(
+                    data,
+                    plan.pointer_chase,
+                    cpu_threads);
+            }
+            else
+            {
+                throw std::runtime_error("Unsupported CPU random kernel");
+            }
             double a1 = now_us();
             *access_time_us = a1 - a0;
             return checksum;
@@ -339,7 +442,7 @@ namespace
                                               uint32_t access_repeats,
                                               const GPULaunchConfig &gpu_config,
                                               double *access_time_us,
-                                              const std::vector<bench::index_t> *random_indices)
+                                              const RandomAccessPlan *random_plan)
     {
         prepare_gpu_read_input_if_needed(
             data,
@@ -356,7 +459,7 @@ namespace
             pattern,
             op,
             access_repeats,
-            random_indices,
+            random_plan,
             gpu_config,
             access_time_us);
     }
@@ -398,7 +501,7 @@ namespace
                                           TouchMode touch_mode,
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us,
-                                          const std::vector<bench::index_t> *random_indices)
+                                          const RandomAccessPlan *random_plan)
     {
         if (exp.mode == ExperimentMode::ProducerConsumer)
         {
@@ -414,7 +517,7 @@ namespace
                     consumer_pattern,
                     AccessOp::Read,
                     1,
-                    random_indices,
+                    random_plan,
                     gpu_config,
                     access_time_us);
             }
@@ -428,7 +531,26 @@ namespace
 
                 if (consumer_pattern == AccessPattern::Random)
                 {
-                    checksum = cpu_random_read(data, require_random_indices(random_indices), cpu_threads);
+                    const RandomAccessPlan &plan = require_random_plan(random_plan);
+                    if (plan.kernel == RandomKernel::Shuffle)
+                    {
+                        checksum = cpu_random_read(
+                            data,
+                            plan.shuffle_indices,
+                            cpu_threads);
+                    }
+                    else if (plan.kernel == RandomKernel::PointerChase)
+                    {
+                        checksum = cpu_pointer_chase_read(
+                            data,
+                            plan.pointer_chase,
+                            cpu_threads,
+                            1);
+                    }
+                    else
+                    {
+                        throw std::runtime_error("Unsupported CPU random kernel");
+                    }
                 }
                 else
                 {
@@ -460,7 +582,7 @@ namespace
                 exp.cpu_read_kernel,
                 access_time_us,
                 cpu_threads,
-                random_indices);
+                random_plan);
         }
 
         if (device == AccessDevice::GPU)
@@ -474,7 +596,7 @@ namespace
                 exp.access_repeats,
                 gpu_config,
                 access_time_us,
-                random_indices);
+                random_plan);
         }
 
         throw std::runtime_error("Unsupported access device");
@@ -523,6 +645,8 @@ namespace
                   << row.managed_policy << " "
                   << "access_repeats=" << row.access_repeats << " "
                   << "cpu_read_kernel=" << row.cpu_read_kernel << " "
+                  << "random_kernel=" << row.random_kernel << " "
+                  << "pointer_chase_chains=" << row.pointer_chase_chains << " "
                   << row.size_label << " "
                   << "seed=" << row.random_seed << " "
                   << "rep=" << repetition << " "
@@ -555,6 +679,8 @@ namespace
                   << "cpu_threads=" << exp.cpu_threads << ","
                   << "access_repeats=" << exp.access_repeats << ","
                   << "cpu_read_kernel=" << cpu_read_kernel_to_string(exp.cpu_read_kernel) << ","
+                  << "random_kernel=" << random_kernel_to_string(exp.random_kernel) << ","
+                  << "pointer_chase_chains=" << exp.pointer_chase_chains << ","
                   << access_label_for_case(exp) << ","
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
@@ -588,10 +714,15 @@ namespace
 
     static BenchmarkRow run_transfer_one(const ExperimentCase &exp,
                                          int repetition,
-                                         bool warmup)
+                                         bool warmup,
+                                         const RandomAccessPlan *random_plan,
+                                         double index_generation_time_us,
+                                         const std::string &index_generation_error)
     {
         BenchmarkRow row = make_initial_row(exp, repetition, warmup);
 
+        row.index_generation_time_us = index_generation_time_us;
+        row.pointer_chase_chains = random_plan != nullptr ? random_plan->chain_count() : 0;
         fill_memory_info(row);
 
         NormalizedSize size = normalize_size(exp.size_bytes);
@@ -605,12 +736,20 @@ namespace
         row.size_bytes = size.n_bytes;
         row.size_label = size_label(size.n_bytes);
 
+        if (!index_generation_error.empty())
+        {
+            row.status = index_generation_error;
+            return row;
+        }
+
         try
         {
             TransferResult result = run_explicit_transfer_benchmark(
                 exp.explicit_copy.direction,
                 size.n_bytes,
-                exp.cpu_threads);
+                exp.cpu_threads,
+                exp.explicit_copy.consumer_pattern,
+                random_plan);
 
             row.alloc_time_us = result.alloc_time_us;
             row.h2d_time_us = result.h2d_time_us;
@@ -639,7 +778,7 @@ namespace
 BenchmarkRow run_one(const ExperimentCase &exp,
                      int repetition,
                      bool warmup,
-                     const std::vector<bench::index_t> *random_indices,
+                     const RandomAccessPlan *random_plan,
                      double index_generation_time_us,
                      const std::string &index_generation_error)
 {
@@ -649,13 +788,15 @@ BenchmarkRow run_one(const ExperimentCase &exp,
 
     if (is_transfer_case(exp))
     {
-        return run_transfer_one(exp, repetition, warmup);
+        return run_transfer_one(exp, repetition, warmup, random_plan,
+                                index_generation_time_us, index_generation_error);
     }
 
     BenchmarkRow row = make_initial_row(exp, repetition, warmup);
 
     fill_memory_info(row);
     row.index_generation_time_us = index_generation_time_us;
+    row.pointer_chase_chains = random_plan != nullptr ? random_plan->chain_count() : 0;
 
     NormalizedSize size = normalize_size(exp.size_bytes);
 
@@ -707,7 +848,7 @@ BenchmarkRow run_one(const ExperimentCase &exp,
                 touch_mode,
                 gpu_config,
                 &row.consumer_time_us,
-                random_indices);
+                random_plan);
 
             row.end_to_end_time_us = now_us() - cycle_start_us;
             row.producer_bandwidth_gb_s = compute_bandwidth_gb_s(
@@ -756,7 +897,7 @@ BenchmarkRow run_one(const ExperimentCase &exp,
                 touch_mode,
                 gpu_config,
                 &row.access_time_us,
-                random_indices);
+                random_plan);
 
             /* BANDWIDTH CALCULATION */
             row.bandwidth_gb_s = compute_bandwidth_gb_s(
@@ -840,8 +981,8 @@ void run_benchmark(const BenchmarkConfig &config)
         }
 
         const NormalizedSize prepared_size = normalize_size(exp.size_bytes);
-        const bool random_case = uses_random_indices(exp);
-        std::vector<bench::index_t> random_indices;
+        const bool random_case = uses_random_access(exp);
+        RandomAccessPlan random_plan;
         double index_generation_time_us = 0.0;
         std::string index_generation_error;
 
@@ -850,9 +991,16 @@ void run_benchmark(const BenchmarkConfig &config)
             const double index_start_us = now_us();
             try
             {
-                random_indices = make_random_indices(
+                GPULaunchConfig plan_gpu_config{};
+                if (access_device_for_case(exp) == AccessDevice::GPU)
+                {
+                    plan_gpu_config = make_gpu_launch_config();
+                }
+
+                random_plan = make_random_access_plan(
+                    exp,
                     prepared_size.n_elements,
-                    exp.random_seed);
+                    plan_gpu_config);
             }
             catch (const std::exception &e)
             {
@@ -861,7 +1009,7 @@ void run_benchmark(const BenchmarkConfig &config)
             index_generation_time_us = now_us() - index_start_us;
         }
 
-        const auto *random_indices_ptr = random_case ? &random_indices : nullptr;
+        const auto *random_plan_ptr = random_case ? &random_plan : nullptr;
 
         const int total_runs_per_case = config.warmup + config.reps;
 
@@ -876,7 +1024,7 @@ void run_benchmark(const BenchmarkConfig &config)
                 exp,
                 repetition,
                 is_warmup,
-                random_indices_ptr,
+                random_plan_ptr,
                 index_generation_time_us,
                 index_generation_error);
 

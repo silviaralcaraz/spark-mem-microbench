@@ -74,7 +74,9 @@ static double timed_cuda_memcpy(void *dst,
 
 TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
                                                size_t bytes,
-                                               uint32_t cpu_threads)
+                                               uint32_t cpu_threads,
+                                               AccessPattern consumer_pattern,
+                                               const RandomAccessPlan *random_plan)
 {
     TransferResult result;
 
@@ -191,10 +193,10 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
             result.checksum = gpu_run_access(
                 device_data,
                 n,
-                AccessPattern::Sequential,
+                consumer_pattern,
                 AccessOp::Read,
                 1,
-                nullptr,
+                random_plan,
                 gpu_config,
                 &result.consumer_time_us);
 

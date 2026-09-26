@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bench_types.hpp"
+#include "random_access.hpp"
 #include "constants.hpp"
 
 #include <cstddef>
@@ -26,4 +27,6 @@ struct TransferResult
 
 TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
                                                size_t bytes,
-                                               uint32_t cpu_threads = 1);
+                                               uint32_t cpu_threads = 1,
+                                               AccessPattern consumer_pattern = AccessPattern::Sequential,
+                                               const RandomAccessPlan *random_plan = nullptr);

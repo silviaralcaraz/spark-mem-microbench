@@ -31,6 +31,10 @@ def main() -> None:
     args = parser.parse_args()
 
     df = pd.read_csv(args.input)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
 
     df = df[
         (df["warmup"] == False)
@@ -56,6 +60,8 @@ def main() -> None:
         "size_label",
         "touch_mode",
         "managed_policy",
+        "random_kernel",
+        "pointer_chase_chains",
     ]
 
     summary = (
@@ -79,28 +85,41 @@ def main() -> None:
 
     for size_label in args.sizes:
         for touch_mode in ["cold", "warm"]:
-            base = summary[
+            kernels = summary[
                 (summary["size_label"] == size_label)
                 & (summary["touch_mode"] == touch_mode)
                 & (summary["managed_policy"] == "no_prefetch")
-            ]
+            ][["random_kernel", "pointer_chase_chains"]].drop_duplicates()
 
-            pref = summary[
-                (summary["size_label"] == size_label)
-                & (summary["touch_mode"] == touch_mode)
-                & (summary["managed_policy"] == "prefetch_to_gpu")
-            ]
+            for random_kernel, chains in kernels.itertuples(index=False):
+                base = summary[
+                    (summary["size_label"] == size_label)
+                    & (summary["touch_mode"] == touch_mode)
+                    & (summary["managed_policy"] == "no_prefetch")
+                    & (summary["random_kernel"] == random_kernel)
+                    & (summary["pointer_chase_chains"] == chains)
+                ]
 
-            if base.empty or pref.empty:
-                continue
+                pref = summary[
+                    (summary["size_label"] == size_label)
+                    & (summary["touch_mode"] == touch_mode)
+                    & (summary["managed_policy"] == "prefetch_to_gpu")
+                    & (summary["random_kernel"] == random_kernel)
+                    & (summary["pointer_chase_chains"] == chains)
+                ]
 
-            base = base.iloc[0]
-            pref = pref.iloc[0]
+                if base.empty or pref.empty:
+                    continue
 
-            rows.append(
-                {
+                base = base.iloc[0]
+                pref = pref.iloc[0]
+
+                rows.append(
+                    {
                     "size_label": size_label,
                     "touch_mode": touch_mode,
+                    "random_kernel": base["random_kernel"],
+                    "pointer_chase_chains": base["pointer_chase_chains"],
                     "no_prefetch_access_us": base["access_median_us"],
                     "prefetch_access_us": pref["access_median_us"],
                     "access_speedup": base["access_median_us"] / pref["access_median_us"],

@@ -176,6 +176,10 @@ def annotation_color(cmap_name: str, vmin: float, vmax: float, value: float) -> 
 
 def load_data(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
     missing = sorted(REQUIRED_COLUMNS - set(df.columns))
     if missing:
         raise RuntimeError(f"Input CSV is missing required columns: {', '.join(missing)}")
@@ -464,11 +468,16 @@ def plot_gpu_by_repeat(group: pd.DataFrame, output_file: Path, title: str) -> bo
 
 def plot_by_repeat_figures(df: pd.DataFrame, output_dir: Path) -> int:
     saved = 0
-    group_cols = ["access_pattern", "access_repeats", "touch_mode", "managed_policy", "cpu_read_kernel"]
+    group_cols = [
+        "access_pattern", "random_kernel", "pointer_chase_chains",
+        "access_repeats", "touch_mode", "managed_policy", "cpu_read_kernel",
+    ]
 
     for key, group in df.groupby(group_cols, dropna=False):
-        pattern, repeats, touch, policy, cpu_read_kernel = key
+        pattern, random_kernel, chains, repeats, touch, policy, cpu_read_kernel = key
         suffix = compact_title([
+            ("random", str(random_kernel)),
+            ("chains", str(int(chains)) if int(chains) > 0 else "not_applicable"),
             ("touch", str(touch)),
             ("policy", str(policy)),
             ("kernel", str(cpu_read_kernel)),
@@ -491,10 +500,12 @@ def plot_by_repeat_figures(df: pd.DataFrame, output_dir: Path) -> int:
 
 
 def group_title(key: tuple) -> str:
-    device, pattern, allocator, cpu_threads, touch, policy, cpu_read_kernel = key
+    device, pattern, allocator, random_kernel, chains, cpu_threads, touch, policy, cpu_read_kernel = key
     title = f"{device} {pretty_pattern(pattern)} - {allocator}"
     suffix = compact_title([
         ("threads", str(int(cpu_threads))),
+        ("random", str(random_kernel)),
+        ("chains", str(int(chains)) if int(chains) > 0 else "not_applicable"),
         ("touch", str(touch)),
         ("policy", str(policy)),
         ("kernel", str(cpu_read_kernel)),
@@ -505,13 +516,15 @@ def group_title(key: tuple) -> str:
 
 
 def group_filename(key: tuple) -> str:
-    device, pattern, allocator, cpu_threads, touch, policy, cpu_read_kernel = key
+    device, pattern, allocator, random_kernel, chains, cpu_threads, touch, policy, cpu_read_kernel = key
     return "_".join(
         sanitize_filename(value)
         for value in [
             str(device).lower(),
             str(pattern),
             str(allocator),
+            str(random_kernel),
+            f"chains{int(chains)}",
             f"threads{int(cpu_threads)}",
             str(touch),
             str(policy),
@@ -548,6 +561,8 @@ def main() -> None:
     group_cols = [
         "access_device",
         "access_pattern",
+        "random_kernel",
+        "pointer_chase_chains",
         "allocator",
         "cpu_threads",
         "touch_mode",

@@ -41,6 +41,7 @@ struct ProducerConsumerSpec
 struct ExplicitCopySpec
 {
     CopyDirection direction;
+    AccessPattern consumer_pattern = AccessPattern::Sequential;
 };
 
 
@@ -53,6 +54,8 @@ struct ExperimentCase
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
     uint32_t cpu_threads = 0;
     uint32_t access_repeats = 1;
+    RandomKernel random_kernel = RandomKernel::NotApplicable;
+    size_t pointer_chase_chains = 0; // 0 selects the device-specific default.
     CpuReadKernel cpu_read_kernel = CpuReadKernel::NotApplicable;
 
     SingleDeviceSpec single_device{};
@@ -114,6 +117,7 @@ struct BenchmarkConfig
     std::vector<AccessDevice> consumers = {
         AccessDevice::CPU,
         AccessDevice::GPU};
+    std::vector<RandomKernel> random_kernels = {RandomKernel::Shuffle};
 
     std::vector<AccessPattern> access_patterns = {
         AccessPattern::Sequential,
@@ -144,6 +148,7 @@ struct BenchmarkConfig
 
     std::vector<uint32_t> cpu_threads = {1};
     std::vector<uint32_t> access_repeats = {1};
+    size_t pointer_chase_chains = 0; // 0 selects the device-specific default.
     CpuReadKernel cpu_read_kernel = CpuReadKernel::Scalar;
 
     bool dry_run = false;
@@ -189,9 +194,11 @@ CopyDirection parse_copy_direction(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);
+RandomKernel parse_random_kernel(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 CpuReadKernel parse_cpu_read_kernel(const std::string &value);
 size_t parse_size_bytes(const std::string &value);
+std::vector<RandomKernel> parse_random_kernel_list(const std::string &value);
 std::vector<uint32_t> parse_cpu_threads_list(const std::string &value);
 std::vector<uint32_t> parse_access_repeats_list(const std::string &value);
 

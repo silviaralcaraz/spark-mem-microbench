@@ -92,6 +92,11 @@ allocate -> pre-touch/init -> measured write -> free
 
 For `random_write`, the benchmark uses a deterministic shuffled permutation. Each element is written exactly once, avoiding collisions, overwrites, and atomic-write effects.
 
+Random reads and writes can select either `shuffle` or `pointer_chase` with
+`--random-kernel`. The selected implementation is recorded in the
+`random_kernel` CSV column; pointer-chase chain metadata is prepared before
+the measured access.
+
 #### Producer-Consumer Cases
 
 Producer-consumer cases are staged producer/consumer phases, not concurrent producer/consumer execution.

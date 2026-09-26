@@ -51,6 +51,10 @@ def main() -> None:
     input_path = Path(args.input)
 
     df = pd.read_csv(input_path)
+    if "random_kernel" not in df.columns:
+        df["random_kernel"] = "not_applicable"
+    if "pointer_chase_chains" not in df.columns:
+        df["pointer_chase_chains"] = 0
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
 
     df = df[
@@ -77,6 +81,8 @@ def main() -> None:
 
     group_cols = [
         "access_pattern",
+        "random_kernel",
+        "pointer_chase_chains",
         "touch_mode",
         "managed_policy",
         "size_label",
@@ -98,6 +104,8 @@ def main() -> None:
         .sort_values(
             [
                 "access_pattern",
+                "random_kernel",
+                "pointer_chase_chains",
                 "size_order",
                 "touch_mode",
                 "managed_policy",
