@@ -55,6 +55,8 @@ def main() -> None:
         df["random_kernel"] = "not_applicable"
     if "pointer_chase_chains" not in df.columns:
         df["pointer_chase_chains"] = 0
+    if "cache_flush_time_us" not in df.columns:
+        df["cache_flush_time_us"] = 0.0
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
 
     df = df[
@@ -74,6 +76,7 @@ def main() -> None:
         total_time_us=lambda x:
             x["alloc_time_us"]
             + x["prefetch_time_us"]
+            + x["cache_flush_time_us"]
             + x["access_time_us"]
             + x["free_time_us"],
         size_order=lambda x: x["size_label"].map(SIZE_ORDER),
@@ -95,6 +98,7 @@ def main() -> None:
             reps=("access_time_us", "count"),
             alloc_median_us=("alloc_time_us", "median"),
             prefetch_median_us=("prefetch_time_us", "median"),
+            cache_flush_median_us=("cache_flush_time_us", "median"),
             access_median_us=("access_time_us", "median"),
             free_median_us=("free_time_us", "median"),
             total_median_us=("total_time_us", "median"),

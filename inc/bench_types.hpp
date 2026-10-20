@@ -151,6 +151,7 @@ struct BenchmarkRow
 
     double alloc_time_us = 0.0;
     double initialization_time_us = 0.0;
+    double cache_flush_time_us = 0.0;
     double prefetch_time_us = 0.0;
     double h2d_time_us = 0.0;
     double d2h_time_us = 0.0;

@@ -88,7 +88,7 @@ def filter_by_mode(df: pd.DataFrame, mode: str) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Plot allocation, prefetch, free, and total times."
+        description="Plot allocation, cache-flush, prefetch, free, and total times."
     )
 
     parser.add_argument(
@@ -132,6 +132,8 @@ def main() -> None:
         df["random_kernel"] = "not_applicable"
     if "pointer_chase_chains" not in df.columns:
         df["pointer_chase_chains"] = 0
+    if "cache_flush_time_us" not in df.columns:
+        df["cache_flush_time_us"] = 0.0
     df = df[(df["warmup"] == False) & (df["status"] == "ok")].copy()
     df = filter_by_mode(df, args.mode)
 
@@ -165,6 +167,7 @@ def main() -> None:
     df["total_time_us"] = (
         df["alloc_time_us"]
         + df["prefetch_time_us"]
+        + df["cache_flush_time_us"]
         + df["lifecycle_phase_time_us"]
         + df["free_time_us"]
     )
@@ -185,6 +188,7 @@ def main() -> None:
         .agg(
             alloc_median_us=("alloc_time_us", "median"),
             prefetch_median_us=("prefetch_time_us", "median"),
+            cache_flush_median_us=("cache_flush_time_us", "median"),
             access_median_us=("access_time_us", "median"),
             free_median_us=("free_time_us", "median"),
             total_median_us=("total_time_us", "median"),
@@ -208,6 +212,13 @@ def main() -> None:
         "prefetch_median_us",
         f"Median prefetch time [us] - {args.pattern}",
         output_dir / f"prefetch_time_{suffix}.png",
+    )
+
+    plot_metric(
+        summary,
+        "cache_flush_median_us",
+        f"Median GPU cache flush time [us] - {args.pattern}",
+        output_dir / f"cache_flush_time_{suffix}.png",
     )
 
     plot_metric(

@@ -53,6 +53,7 @@ void write_csv_header(std::ofstream &out)
         << "pointer_chase_chains,"
         << "alloc_time_us,"
         << "initialization_time_us,"
+        << "cache_flush_time_us,"
         << "prefetch_time_us,"
         << "h2d_time_us,"
         << "d2h_time_us,"
@@ -96,6 +97,7 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << std::fixed << std::setprecision(6)
         << row.alloc_time_us << ","
         << row.initialization_time_us << ","
+        << row.cache_flush_time_us << ","
         << row.prefetch_time_us << ","
         << row.h2d_time_us << ","
         << row.d2h_time_us << ","

@@ -15,6 +15,13 @@ namespace
         double time_us = 0.0;
     };
 
+    struct PreparationPhase
+    {
+        double initialization_time_us = 0.0;
+        double cache_flush_time_us = 0.0;
+        double prefetch_time_us = 0.0;
+    };
+
     static NormalizedSize normalize_size(size_t requested_bytes)
     {
         NormalizedSize size;
@@ -215,22 +222,16 @@ namespace
         return GPULaunchConfig{};
     }
 
-    static double warm_memory(bench::data_t *data,
-                            size_t n,
-                            AccessDevice device,
-                            TouchMode touch_mode,
-                            const GPULaunchConfig &gpu_config,
-                            uint32_t cpu_threads)
+    static double initialize_memory(bench::data_t *data,
+                                   size_t n,
+                                   AccessDevice initializer,
+                                   const GPULaunchConfig &gpu_config,
+                                   uint32_t cpu_threads)
     {
-        if (touch_mode != TouchMode::Warm)
-        {
-            return 0.0;
-        }
-
-        if (device == AccessDevice::CPU)
+        if (initializer == AccessDevice::CPU)
         {
             const double t0 = now_us();
-            cpu_sequential_write(data, n, cpu_threads);
+            cpu_sequential_write(data, n, std::max<uint32_t>(1, cpu_threads));
             const double t1 = now_us();
             return t1 - t0;
         }
@@ -288,6 +289,70 @@ namespace
         CUDA_CHECK(cudaStreamDestroy(stream));
 
         return t1 - t0;
+    }
+
+    static PreparationPhase prepare_single_device_memory(
+        bench::data_t *data,
+        size_t n,
+        size_t bytes,
+        const ExperimentCase &exp,
+        const GPULaunchConfig &gpu_config)
+    {
+        PreparationPhase phase;
+        const AccessDevice device = exp.single_device.device;
+        const TouchMode touch_mode = exp.single_device.touch_mode;
+        const AccessOp op = exp.single_device.op;
+
+        if (op == AccessOp::Read && touch_mode == TouchMode::Cold)
+        {
+            if (device != AccessDevice::GPU)
+            {
+                throw std::runtime_error("Cold reads are only supported for GPU access");
+            }
+
+            if (exp.allocator == MemAllocator::CudaMalloc)
+            {
+                // cudaMalloc memory cannot be initialized by the CPU. Make
+                // the data valid with the GPU, then evict it before reading.
+                phase.initialization_time_us = initialize_memory(
+                    data,
+                    n,
+                    AccessDevice::GPU,
+                    gpu_config,
+                    exp.cpu_threads);
+                gpu_flush_cache_timed(gpu_config, &phase.cache_flush_time_us);
+            }
+            else
+            {
+                // Host-backed and managed allocations are initialized by the
+                // CPU so managed GPU reads can observe CPU-resident pages.
+                phase.initialization_time_us = initialize_memory(
+                    data,
+                    n,
+                    AccessDevice::CPU,
+                    gpu_config,
+                    exp.cpu_threads);
+            }
+        }
+        else if (touch_mode == TouchMode::Warm)
+        {
+            phase.initialization_time_us = initialize_memory(
+                data,
+                n,
+                device,
+                gpu_config,
+                exp.cpu_threads);
+        }
+
+        if (exp.allocator == MemAllocator::CudaMallocManaged)
+        {
+            phase.prefetch_time_us = prefetch_managed_memory(
+                data,
+                bytes,
+                exp.single_device.managed_policy);
+        }
+
+        return phase;
     }
 
     static bench::data_t run_cpu_access_phase(bench::data_t *data,
@@ -415,42 +480,15 @@ namespace
         throw std::runtime_error("Unsupported CPU access pattern/op");
     }
 
-    static void prepare_gpu_read_input_if_needed(bench::data_t *data,
-                                                 size_t n,
-                                                 AccessPattern pattern,
-                                                 AccessOp op,
-                                                 TouchMode touch_mode,
-                                                 const GPULaunchConfig &gpu_config)
-    {
-        if (touch_mode != TouchMode::Cold)
-        {
-            return;
-        }
-
-        if (op == AccessOp::Read &&
-            (pattern == AccessPattern::Sequential || pattern == AccessPattern::Random))
-        {
-            gpu_initialize(data, n, gpu_config);
-        }
-    }
-
     static bench::data_t run_gpu_access_phase(bench::data_t *data,
                                               size_t n,
                                               AccessPattern pattern,
                                               AccessOp op,
-                                              TouchMode touch_mode,
                                               uint32_t access_repeats,
                                               const GPULaunchConfig &gpu_config,
                                               double *access_time_us,
                                               const RandomAccessPlan *random_plan)
     {
-        prepare_gpu_read_input_if_needed(
-            data,
-            n,
-            pattern,
-            op,
-            touch_mode,
-            gpu_config);
 
 
         return gpu_run_access(
@@ -592,7 +630,6 @@ namespace
                 n,
                 exp.single_device.pattern,
                 exp.single_device.op,
-                touch_mode,
                 exp.access_repeats,
                 gpu_config,
                 access_time_us,
@@ -655,6 +692,7 @@ namespace
                   << "d2h_us=" << row.d2h_time_us << " "
                   << "prefetch_us=" << row.prefetch_time_us << " "
                   << "initialization_us=" << row.initialization_time_us << " "
+                  << "cache_flush_us=" << row.cache_flush_time_us << " "
                   << "access_us=" << row.access_time_us << " "
                   << "bandwidth_GB_s=" << row.bandwidth_gb_s << " ";
 
@@ -784,7 +822,6 @@ BenchmarkRow run_one(const ExperimentCase &exp,
 {
     AccessDevice device = access_device_for_case(exp);
     TouchMode touch_mode = touch_mode_for_case(exp);
-    ManagedPolicy managed_policy = managed_policy_for_case(exp);
 
     if (is_transfer_case(exp))
     {
@@ -869,23 +906,15 @@ BenchmarkRow run_one(const ExperimentCase &exp,
         }
         else
         {
-            /* OPT: WARM ITERS */
-            row.initialization_time_us = warm_memory(
+            PreparationPhase preparation = prepare_single_device_memory(
                 data,
                 size.n_elements,
-                device,
-                touch_mode,
-                gpu_config,
-                exp.cpu_threads);
-
-            /* PREFETCHING (only with cudaMallocManaged) */
-            if (exp.allocator == MemAllocator::CudaMallocManaged)
-            {
-                row.prefetch_time_us = prefetch_managed_memory(
-                    data,
-                    size.n_bytes,
-                    managed_policy);
-            }
+                size.n_bytes,
+                exp,
+                gpu_config);
+            row.initialization_time_us = preparation.initialization_time_us;
+            row.cache_flush_time_us = preparation.cache_flush_time_us;
+            row.prefetch_time_us = preparation.prefetch_time_us;
 
             /* ACCESS: cpu/gpu read/write seq/random */
             row.checksum = run_access_phase(

@@ -108,6 +108,8 @@ def main() -> None:
         df["random_kernel"] = "not_applicable"
     if "pointer_chase_chains" not in df.columns:
         df["pointer_chase_chains"] = 0
+    if "cache_flush_time_us" not in df.columns:
+        df["cache_flush_time_us"] = 0.0
 
     df["warmup"] = parse_bool_series(df["warmup"])
 
@@ -124,6 +126,7 @@ def main() -> None:
     df["total_time_us"] = (
         df["alloc_time_us"]
         + df["prefetch_time_us"]
+        + df["cache_flush_time_us"]
         + df["access_time_us"]
         + df["free_time_us"]
     )
@@ -146,6 +149,7 @@ def main() -> None:
         df["total_time_us"] = (
             df["alloc_time_us"]
             + df["prefetch_time_us"]
+        + df["cache_flush_time_us"]
             + measured_time_us
             + df["free_time_us"]
         )
@@ -190,6 +194,9 @@ def main() -> None:
             initialization_median_us=("initialization_time_us", "median"),
             initialization_mean_us=("initialization_time_us", "mean"),
             initialization_cv_percent=("initialization_time_us", cv_percent),
+            cache_flush_median_us=("cache_flush_time_us", "median"),
+            cache_flush_mean_us=("cache_flush_time_us", "mean"),
+            cache_flush_cv_percent=("cache_flush_time_us", cv_percent),
 
             prefetch_median_us=("prefetch_time_us", "median"),
             prefetch_mean_us=("prefetch_time_us", "mean"),

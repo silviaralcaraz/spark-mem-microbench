@@ -19,6 +19,29 @@ __global__ void gpu_init_kernel(bench::data_t *data, size_t n)
 }
 
 /**
+ * @brief Touch a buffer larger than L2 to evict preceding data from the GPU
+ * cache hierarchy as far as the benchmark can practically approximate it.
+ */
+__global__ void gpu_cache_thrash_kernel(bench::data_t *data,
+                                        size_t n,
+                                        bench::data_t *checksum)
+{
+    size_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    size_t stride = blockDim.x * gridDim.x;
+
+    bench::data_t local = 0;
+
+    for (size_t i = tid; i < n; i += stride)
+    {
+        data[i] = static_cast<bench::data_t>(i + 1);
+        local += data[i];
+    }
+
+    atomicAdd(reinterpret_cast<unsigned long long *>(checksum),
+              static_cast<unsigned long long>(local));
+}
+
+/**
  * @brief Sequential write kernel
  *
  * @param data
@@ -253,6 +276,74 @@ void gpu_initialize_timed(bench::data_t *data,
 
     CUDA_CHECK(cudaEventDestroy(start));
     CUDA_CHECK(cudaEventDestroy(stop));
+}
+
+void gpu_flush_cache_timed(const GPULaunchConfig &config,
+                           double *elapsed_time_us)
+{
+    if (elapsed_time_us == nullptr)
+    {
+        throw std::runtime_error("gpu_flush_cache_timed received null elapsed_time_us pointer");
+    }
+
+    int device_id = 0;
+    cudaDeviceProp properties{};
+    CUDA_CHECK(cudaGetDevice(&device_id));
+    CUDA_CHECK(cudaGetDeviceProperties(&properties, device_id));
+
+    const size_t l2_bytes = static_cast<size_t>(std::max(0, properties.l2CacheSize));
+    const size_t minimum_flush_bytes = 16ull * 1024ull * 1024ull;
+    const size_t flush_bytes = std::max(minimum_flush_bytes, l2_bytes * static_cast<size_t>(2));
+    const size_t n = (flush_bytes + sizeof(bench::data_t) - 1) /
+                    sizeof(bench::data_t);
+
+    bench::data_t *scratch = nullptr;
+    bench::data_t *checksum = nullptr;
+
+    CUDA_CHECK(cudaMalloc(&scratch, n * sizeof(bench::data_t)));
+
+    try
+    {
+        CUDA_CHECK(cudaMalloc(&checksum, sizeof(bench::data_t)));
+        CUDA_CHECK(cudaMemset(checksum, 0, sizeof(bench::data_t)));
+
+        cudaEvent_t start;
+        cudaEvent_t stop;
+        CUDA_CHECK(cudaEventCreate(&start));
+        CUDA_CHECK(cudaEventCreate(&stop));
+
+        CUDA_CHECK(cudaEventRecord(start));
+        gpu_cache_thrash_kernel<<<config.grid_size, config.block_size>>>(
+            scratch,
+            n,
+            checksum);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaEventRecord(stop));
+        CUDA_CHECK(cudaEventSynchronize(stop));
+
+        float elapsed_ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, start, stop));
+        *elapsed_time_us = static_cast<double>(elapsed_ms) * 1000.0;
+
+        CUDA_CHECK(cudaEventDestroy(start));
+        CUDA_CHECK(cudaEventDestroy(stop));
+        CUDA_CHECK(cudaFree(checksum));
+        checksum = nullptr;
+        CUDA_CHECK(cudaFree(scratch));
+        scratch = nullptr;
+    }
+    catch (...)
+    {
+        if (checksum != nullptr)
+        {
+            cudaFree(checksum);
+        }
+        if (scratch != nullptr)
+        {
+            cudaFree(scratch);
+        }
+        throw;
+    }
 }
 
 bench::data_t gpu_run_access(bench::data_t *data,

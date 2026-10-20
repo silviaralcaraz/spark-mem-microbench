@@ -36,6 +36,12 @@ void gpu_initialize_timed(bench::data_t* data,
                           const GPULaunchConfig& config,
                           double* elapsed_time_us);
 
+// Thrash a buffer larger than the device L2 cache and report only the
+// cache-thrashing kernel time. This approximates a cold GPU-cache state;
+// CUDA does not expose a general-purpose L2 flush API.
+void gpu_flush_cache_timed(const GPULaunchConfig& config,
+                           double* elapsed_time_us);
+
 bench::data_t gpu_run_access(
     bench::data_t* data,
     size_t n,

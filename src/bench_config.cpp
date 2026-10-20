@@ -867,7 +867,7 @@ void print_help(const char *program_name)
         << "Invalid combinations are skipped automatically:\n"
         << "  - cudaMalloc + CPU access\n"
         << "  - non-managed allocators + managed prefetch policies\n"
-        << "  - cold sequential_read and cold random_read\n"
+        << "  - cold CPU reads (GPU cold reads are prepared explicitly)\n"
         << "  - producer-consumer patterns skip cudaMalloc but keep malloc valid on DGX Spark\n"
         << "  - producer-consumer patterns only work with warm touch mode\n"
         << "  - transfer patterns are generated only as explicit-copy baselines:\n"
@@ -1170,9 +1170,16 @@ static bool mode_enabled(const BenchmarkConfig &config, ExperimentMode mode)
 }
 
 
-static bool is_valid_touch_for_access(AccessOp op, TouchMode touch_mode)
+static bool is_valid_touch_for_access(AccessOp op,
+                                      AccessDevice device,
+                                      TouchMode touch_mode)
 {
-    return !(op == AccessOp::Read && touch_mode == TouchMode::Cold);
+    // A cold CPU read would consume uninitialized data. GPU cold reads are
+    // prepared explicitly in the launcher: cudaMalloc uses GPU init plus a
+    // cache thrash, while host-backed allocations use CPU initialization.
+    return !(op == AccessOp::Read &&
+             touch_mode == TouchMode::Cold &&
+             device != AccessDevice::GPU);
 }
 
 static bool is_valid_managed_policy_for_single_device(MemAllocator allocator,
@@ -1266,7 +1273,7 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
 
                     for (TouchMode touch_mode : config.touch_modes)
                     {
-                        if (!is_valid_touch_for_access(op, touch_mode))
+                        if (!is_valid_touch_for_access(op, device, touch_mode))
                             continue;
 
                         for (ManagedPolicy managed_policy : config.managed_policies)

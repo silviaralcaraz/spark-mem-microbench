@@ -18,6 +18,7 @@ For each generated experiment case and each repetition, the benchmark runs this 
 ```text
 1. Allocate memory
 2. If touch=warm, initialize/touch the allocation
+   For a cold GPU read, prepare valid data before timing: cudaMalloc uses GPU initialization plus a GPU cache thrash; host-backed and managed allocations use CPU initialization.
 3. If allocator=cudaMallocManaged, optionally prefetch managed memory
 4. Run the measured access pattern
 5. Compute bandwidth
@@ -26,7 +27,7 @@ For each generated experiment case and each repetition, the benchmark runs this 
 ```
 
 Every warmup repetition and every measured repetition gets a fresh allocation. The benchmark does not allocate once and then run multiple warmup iterations on the same buffer.
-`initialization_time_us` records the time spent in the warm initialization phase. It is nonzero for `touch=warm` and zero for `touch=cold`. This field is reported separately from allocation, prefetch, and access times.
+`initialization_time_us` records input preparation, including CPU initialization for cold managed GPU reads and the existing touch phase for warm cases. `cache_flush_time_us` records the separate GPU cache-thrashing phase and is nonzero for cudaMalloc cold GPU reads.
 
 
 ### Touch Mode: Cold vs Warm
@@ -71,8 +72,8 @@ Warm mode lets the benchmark compare first-touch behavior against already-touche
 
 #### Read Patterns and Cold Mode
 
-Cold reads are skipped by the experiment generator, since a read benchmark needs valid initialized data. 
-Reading uninitialized memory would not be a clean measurement, so read patterns are generated as warm cases.
+Cold CPU reads remain skipped because they would consume uninitialized data. GPU cold reads are supported with allocator-specific preparation.
+For cudaMalloc, cold means GPU initialization followed by cache thrashing. For cudaMallocManaged, cold means CPU initialization leaves pages CPU-resident before the first GPU read.
 
 #### Write Patterns and Cold Mode
 
@@ -184,7 +185,7 @@ allocate -> optional touch -> optional prefetch -> measured access -> free
 For cold managed GPU access with prefetch:
 
 ```text
-cudaMallocManaged -> prefetch_to_gpu -> measured GPU access
+CPU initialize -> cudaMallocManaged -> prefetch_to_gpu -> measured GPU access
 ```
 
 For cold managed CPU access with prefetch:
@@ -271,7 +272,7 @@ prefetch_time_us
 For end-to-end interpretation, consider:
 
 ```text
-alloc_time_us + prefetch_time_us + access_time_us + free_time_us
+alloc_time_us + initialization_time_us + cache_flush_time_us + prefetch_time_us + access_time_us + free_time_us
 ```
 
 Use `access_time_us` when the question is:
