@@ -58,6 +58,13 @@ enum class CopyDirection
     H2DThenGPURead
 };
 
+enum class CopyBufferMode
+{
+    Cold,
+    Pretouched,
+    Pinned
+};
+
 enum class MemAllocator
 {
     Malloc,
@@ -146,6 +153,7 @@ struct BenchmarkRow
     std::string access_pattern;
     std::string touch_mode;
     std::string managed_policy;
+    std::string copy_buffer_mode = "not_applicable";
 
     uint32_t cpu_threads = 0;
     uint32_t access_repeats = 1;

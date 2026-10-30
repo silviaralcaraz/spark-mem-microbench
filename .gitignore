@@ -26,3 +26,4 @@ tmp
 # Ignore python env
 /venv/
 /.venv/
+__pycache__/

@@ -53,6 +53,7 @@ ACCESS_OP="${ACCESS_OP:-all}"
 PRODUCER="${PRODUCER:-all}"
 CONSUMER="${CONSUMER:-all}"
 COPY_DIRECTION="${COPY_DIRECTION:-all}"
+COPY_BUFFER_MODE="${COPY_BUFFER_MODE:-all}"
 TOUCH="${TOUCH:-all}"
 MANAGED_POLICY="${MANAGED_POLICY:-all}"
 SIZE="${SIZE:-all}"
@@ -228,6 +229,7 @@ case "${MODE}" in
     explicit_copy)
         BENCH_CMD+=(
             --copy-direction "${COPY_DIRECTION}"
+            --copy-buffer-mode "${COPY_BUFFER_MODE}"
         )
         ;;
     all)
@@ -238,6 +240,7 @@ case "${MODE}" in
             --producer "${PRODUCER}"
             --consumer "${CONSUMER}"
             --copy-direction "${COPY_DIRECTION}"
+            --copy-buffer-mode "${COPY_BUFFER_MODE}"
             --touch "${TOUCH}"
             --managed-policy "${MANAGED_POLICY}"
         )
@@ -337,6 +340,7 @@ single_device_time_patterns()
     echo "producer=${PRODUCER}"
     echo "consumer=${CONSUMER}"
     echo "copy_direction=${COPY_DIRECTION}"
+    echo "copy_buffer_mode=${COPY_BUFFER_MODE}"
     echo "touch=${TOUCH}"
     echo "managed_policy=${MANAGED_POLICY}"
     echo "size=${SIZE}"

@@ -6,8 +6,9 @@
 #include "timing.hpp"
 
 #include <cuda_runtime.h>
-#include <cstdlib>
-#include <new>
+#include <cerrno>
+#include <cstring>
+#include <sys/mman.h>
 #include <stdexcept>
 
 namespace
@@ -43,17 +44,53 @@ static double compute_bandwidth_gb_s(size_t bytes, double access_time_us)
            1e9;
 }
 
-static void *checked_malloc(size_t bytes)
+// Fresh anonymous mappings avoid malloc recycling already-populated pages.
+// Both pageable treatments use the same allocation path and page policy.
+class HostBuffer
 {
-    void *ptr = std::malloc(bytes);
-
-    if (!ptr)
+public:
+    HostBuffer(size_t bytes, CopyBufferMode mode) : bytes_(bytes), mode_(mode) {}
+    HostBuffer(const HostBuffer &) = delete;
+    HostBuffer &operator=(const HostBuffer &) = delete;
+    ~HostBuffer()
     {
-        throw std::bad_alloc();
+        if (ptr_)
+        {
+            if (mode_ == CopyBufferMode::Pinned) cudaFreeHost(ptr_);
+            else munmap(ptr_, bytes_);
+        }
     }
 
-    return ptr;
-}
+    void allocate()
+    {
+        if (mode_ == CopyBufferMode::Pinned)
+            CUDA_CHECK(cudaMallocHost(&ptr_, bytes_));
+        else
+        {
+            void *mapping = mmap(nullptr, bytes_, PROT_READ | PROT_WRITE,
+                                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (mapping == MAP_FAILED)
+                throw std::runtime_error(std::string("copy host mmap: ") + std::strerror(errno));
+            ptr_ = mapping;
+        }
+    }
+
+    bench::data_t *data() const { return static_cast<bench::data_t *>(ptr_); }
+
+    void release()
+    {
+        if (!ptr_) return;
+        if (mode_ == CopyBufferMode::Pinned) CUDA_CHECK(cudaFreeHost(ptr_));
+        else if (munmap(ptr_, bytes_) != 0)
+            throw std::runtime_error(std::string("copy host munmap: ") + std::strerror(errno));
+        ptr_ = nullptr;
+    }
+
+private:
+    void *ptr_ = nullptr;
+    size_t bytes_;
+    CopyBufferMode mode_;
+};
 
 static double timed_cuda_memcpy(void *dst,
                                 const void *src,
@@ -76,12 +113,13 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
                                                size_t bytes,
                                                uint32_t cpu_threads,
                                                AccessPattern consumer_pattern,
-                                               const RandomAccessPlan *random_plan)
+                                               const RandomAccessPlan *random_plan,
+                                               CopyBufferMode buffer_mode)
 {
     TransferResult result;
 
-    void *host_src_raw = nullptr;
-    void *host_dst_raw = nullptr;
+    HostBuffer host_source(bytes, buffer_mode);
+    HostBuffer host_destination(bytes, buffer_mode);
     void *device_raw = nullptr;
 
     try
@@ -91,10 +129,11 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         // ------------------------------------------------------------
         double a0 = now_us();
 
-        host_src_raw = checked_malloc(bytes);
+        if (direction != CopyDirection::D2H)
+            host_source.allocate();
         if (direction == CopyDirection::D2H || direction == CopyDirection::RoundTrip)
         {
-            host_dst_raw = checked_malloc(bytes);
+            host_destination.allocate();
         }
 
         CUDA_CHECK(cudaMalloc(&device_raw, bytes));
@@ -103,8 +142,8 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         double a1 = now_us();
         result.alloc_time_us = a1 - a0;
 
-        auto *host_src = static_cast<bench::data_t *>(host_src_raw);
-        auto *host_dst = static_cast<bench::data_t *>(host_dst_raw);
+        auto *host_src = host_source.data();
+        auto *host_dst = host_destination.data();
         auto *device_data = static_cast<bench::data_t *>(device_raw);
 
         size_t n = bytes / sizeof(bench::data_t);
@@ -112,6 +151,21 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
             direction == CopyDirection::H2DThenGPURead;
         double pipeline_start_us = 0.0;
         bench::data_t producer_checksum = 0;
+
+        const double init_start_us = now_us();
+        GPULaunchConfig gpu_config = make_gpu_launch_config();
+
+        // Sources always contain valid data. Only cold destinations remain
+        // untouched. Pinned allocation may itself populate pages in alloc_time_us.
+        if (buffer_mode != CopyBufferMode::Cold && host_dst)
+            std::memset(host_dst, 0, bytes);
+        if (direction == CopyDirection::D2H)
+            gpu_initialize(device_data, n, gpu_config);
+        else if (buffer_mode != CopyBufferMode::Cold)
+        {
+            CUDA_CHECK(cudaMemset(device_data, 0, bytes));
+            CUDA_CHECK(cudaDeviceSynchronize());
+        }
 
         // ------------------------------------------------------------
         // Prepare source data
@@ -129,17 +183,14 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
                 bytes,
                 result.producer_time_us);
         }
-        else
+        else if (host_src)
         {
             cpu_sequential_write(host_src, n, 1);
         }
 
-        GPULaunchConfig gpu_config = make_gpu_launch_config();
-
-        if (direction == CopyDirection::D2H)
-        {
-            gpu_initialize(device_data, n, gpu_config);
-        }
+        // Pipeline producer work is already reported separately.
+        result.initialization_time_us = (cpu_to_gpu_pipeline ? pipeline_start_us : now_us())
+            - init_start_us;
 
         // ------------------------------------------------------------
         // Transfer and consumer phases
@@ -233,11 +284,8 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         CUDA_CHECK(cudaFree(device_raw));
         device_raw = nullptr;
 
-        std::free(host_src_raw);
-        host_src_raw = nullptr;
-
-        std::free(host_dst_raw);
-        host_dst_raw = nullptr;
+        host_source.release();
+        host_destination.release();
 
         CUDA_CHECK(cudaDeviceSynchronize());
 
@@ -255,16 +303,6 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
             catch (...)
             {
             }
-        }
-
-        if (host_src_raw)
-        {
-            std::free(host_src_raw);
-        }
-
-        if (host_dst_raw)
-        {
-            std::free(host_dst_raw);
         }
 
         throw;

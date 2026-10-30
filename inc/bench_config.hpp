@@ -41,6 +41,7 @@ struct ProducerConsumerSpec
 struct ExplicitCopySpec
 {
     CopyDirection direction;
+    CopyBufferMode buffer_mode = CopyBufferMode::Pretouched;
     AccessPattern consumer_pattern = AccessPattern::Sequential;
 };
 
@@ -137,6 +138,8 @@ struct BenchmarkConfig
         CopyDirection::D2H,
         CopyDirection::RoundTrip};
     bool copy_direction_filter_set = false;
+    std::vector<CopyBufferMode> copy_buffer_modes = {
+        CopyBufferMode::Cold, CopyBufferMode::Pretouched, CopyBufferMode::Pinned};
 
 
     std::vector<TouchMode> touch_modes = {
@@ -196,6 +199,7 @@ ExperimentMode parse_experiment_mode(const std::string &value);
 AccessPattern parse_clean_access_pattern(const std::string &value);
 AccessOp parse_access_op(const std::string &value);
 CopyDirection parse_copy_direction(const std::string &value);
+std::vector<CopyBufferMode> parse_copy_buffer_mode_list(const std::string &value);
 MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);

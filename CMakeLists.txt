@@ -64,6 +64,9 @@ if(BUILD_TESTING)
     set_tests_properties(pointer_chase PROPERTIES SKIP_RETURN_CODE 77)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME explicit_copy_cli
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_explicit_copy_cli.py
+                    $<TARGET_FILE:cuda_memory_bench>)
         add_test(NAME pointer_chase_cli
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pointer_chase_cli.py
                     $<TARGET_FILE:cuda_memory_bench>)

@@ -21,6 +21,7 @@ IDENTITY_COLUMNS = (
     "access_pattern",
     "touch_mode",
     "managed_policy",
+    "copy_buffer_mode",
     "pointer_chase_chains",
     "cpu_threads",
     "access_repeats",
@@ -189,6 +190,11 @@ def main() -> None:
                        for line in stream if line.strip()):
                     raise RuntimeError(f"Keep chunked runs and their sidecars separate: {campaign_dir}")
         frame = pd.read_csv(csv_path)
+        fallback_mode = "legacy" if resolved_mode == "explicit_copy" else "not_applicable"
+        if "copy_buffer_mode" not in frame.columns:
+            frame["copy_buffer_mode"] = fallback_mode
+        else:
+            frame["copy_buffer_mode"] = frame["copy_buffer_mode"].fillna(fallback_mode)
         if frame.empty:
             raise RuntimeError(f"Input CSV is empty: {csv_path}")
         if "allocator" in frame.columns and frame["allocator"].isin(["mmap_small", "mmap_thp"]).any():
@@ -248,6 +254,7 @@ def main() -> None:
             "access_pattern",
             "touch_mode",
             "managed_policy",
+            "copy_buffer_mode",
             "pointer_chase_chains",
             "cpu_threads",
             "access_repeats",

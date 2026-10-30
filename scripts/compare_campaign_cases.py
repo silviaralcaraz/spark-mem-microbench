@@ -19,6 +19,7 @@ KEY_CANDIDATES = [
     "access_pattern",
     "touch_mode",
     "managed_policy",
+    "copy_buffer_mode",
     "pointer_chase_chains",
     "size_label",
     "random_seed",
@@ -47,7 +48,15 @@ def summary_path(input_path: Path) -> Path:
 
 def load_summary(input_path: Path) -> pd.DataFrame:
     path = summary_path(input_path)
-    return pd.read_csv(path)
+    frame = pd.read_csv(path)
+    fallback_mode = pd.Series("not_applicable", index=frame.index)
+    if "experiment_mode" in frame.columns:
+        fallback_mode.loc[frame["experiment_mode"].eq("explicit_copy")] = "legacy"
+    if "copy_buffer_mode" not in frame.columns:
+        frame["copy_buffer_mode"] = fallback_mode
+    else:
+        frame["copy_buffer_mode"] = frame["copy_buffer_mode"].fillna(fallback_mode)
+    return frame
 
 
 def key_columns(before: pd.DataFrame, after: pd.DataFrame) -> list[str]:

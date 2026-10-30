@@ -1,5 +1,7 @@
 #include "utils.hpp"
 
+#include <stdexcept>
+
 std::string pointer_chase_layout_to_string(PointerChaseLayout layout)
 {
     switch (layout)
@@ -159,4 +161,15 @@ bool is_valid_combination(MemAllocator allocator, AccessDevice device)
     }
 
     return true;
+}
+
+std::string copy_buffer_mode_to_string(CopyBufferMode mode)
+{
+    switch (mode)
+    {
+    case CopyBufferMode::Cold: return "cold";
+    case CopyBufferMode::Pretouched: return "pretouched";
+    case CopyBufferMode::Pinned: return "pinned";
+    }
+    throw std::runtime_error("Unknown copy buffer mode");
 }

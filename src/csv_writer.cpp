@@ -72,7 +72,8 @@ void write_csv_header(std::ofstream &out)
         << "spark_swap_free_kb,"
         << "spark_estimated_allocatable_kb,"
         << "cuda_mem_free_bytes,"
-        << "cuda_mem_total_bytes\n";
+        << "cuda_mem_total_bytes,"
+        << "copy_buffer_mode\n";
 }
 
 void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
@@ -116,5 +117,6 @@ void write_csv_row(std::ofstream &out, const BenchmarkRow &row)
         << row.spark_swap_free_kb << ","
         << row.spark_estimated_allocatable_kb << ","
         << row.cuda_mem_free_bytes << ","
-        << row.cuda_mem_total_bytes << "\n";
+        << row.cuda_mem_total_bytes << ","
+        << row.copy_buffer_mode << "\n";
 }

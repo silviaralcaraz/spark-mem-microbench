@@ -233,6 +233,26 @@ AccessOp parse_access_op(const std::string &value)
         ". Valid values: read, write");
 }
 
+std::vector<CopyBufferMode> parse_copy_buffer_mode_list(const std::string &value)
+{
+    const std::string normalized = to_lower(trim(value));
+    if (normalized == "all")
+        return {CopyBufferMode::Cold, CopyBufferMode::Pretouched, CopyBufferMode::Pinned};
+    std::vector<CopyBufferMode> modes;
+    for (const auto &token : split_csv_list(normalized))
+    {
+        CopyBufferMode mode;
+        if (token == "cold") mode = CopyBufferMode::Cold;
+        else if (token == "pretouched") mode = CopyBufferMode::Pretouched;
+        else if (token == "pinned") mode = CopyBufferMode::Pinned;
+        else throw std::runtime_error("Invalid copy buffer mode: " + token +
+            ". Valid values: cold, pretouched, pinned");
+        if (std::find(modes.begin(), modes.end(), mode) == modes.end())
+            modes.push_back(mode);
+    }
+    return modes;
+}
+
 CopyDirection parse_copy_direction(const std::string &value)
 {
     std::string v = to_lower(trim(value));
@@ -867,6 +887,13 @@ void print_help(const char *program_name)
         << "  --consumer <all|list>\n"
         << "      Consumer device filter for producer-consumer mode. Valid values: cpu, gpu.\n"
         << "\n"
+        << "  --copy-buffer-mode <all|list>\n"
+        << "      Explicit-copy buffers: cold, pretouched, pinned (default: all).\n"
+        << "      cold: initialized source, untouched destination; no cache flush.\n"
+        << "      pretouched: pageable host buffers and initialized destinations.\n"
+        << "      pinned: cudaMallocHost buffers and initialized destinations.\n"
+        << "      Independent of --touch, which selects single-device cases.\n"
+        << "\n"
         << "  --copy-direction <all|list>\n"
         << "      Copy direction filter for explicit-copy mode. Valid values:\n"
         << "        h2d\n"
@@ -1018,6 +1045,9 @@ void validate_config(const BenchmarkConfig &config)
     {
         throw std::runtime_error("at least one access operation is required");
     }
+
+    if (config.copy_buffer_modes.empty())
+        throw std::runtime_error("at least one copy buffer mode is required");
 
     if (config.copy_directions.empty())
     {
@@ -1217,6 +1247,10 @@ BenchmarkConfig parse_args(int argc, char **argv)
         else if (arg == "--consumer")
         {
             config.consumers = parse_device_list(require_value(arg));
+        }
+        else if (arg == "--copy-buffer-mode")
+        {
+            config.copy_buffer_modes = parse_copy_buffer_mode_list(require_value(arg));
         }
         else if (arg == "--copy-direction")
         {
@@ -1551,9 +1585,11 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
                         exp.access_repeats = 1;
                         exp.random_kernel = random_kernel;
                         exp.pointer_chase_chains = config.pointer_chase_chains;
-                        exp.explicit_copy = {direction, consumer_pattern};
-
-                        cases.push_back(exp);
+                        for (CopyBufferMode buffer_mode : config.copy_buffer_modes)
+                        {
+                            exp.explicit_copy = {direction, buffer_mode, consumer_pattern};
+                            cases.push_back(exp);
+                        }
                     }
                 }
             }
@@ -1742,7 +1778,8 @@ TouchMode touch_mode_for_case(const ExperimentCase &exp)
         return TouchMode::Warm;
 
     case ExperimentMode::ExplicitCopy:
-        return TouchMode::Warm;
+        return exp.explicit_copy.buffer_mode == CopyBufferMode::Cold
+            ? TouchMode::Cold : TouchMode::Warm;
     }
 
     throw std::runtime_error("Cannot determine touch mode for experiment case");

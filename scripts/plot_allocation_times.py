@@ -29,6 +29,8 @@ def sanitize_filename(value: str) -> str:
 def label_for_row(row: pd.Series) -> str:
     base = f"{row['allocator']} | {row['access_device']} | {row['touch_mode']}"
 
+    if row.get("copy_buffer_mode", "not_applicable") != "not_applicable":
+        base += f" | {row['copy_buffer_mode']}"
     if row["managed_policy"] != "not_applicable":
         base += f" | {row['managed_policy']}"
     if row.get("random_kernel", "not_applicable") != "not_applicable":
@@ -47,6 +49,7 @@ def plot_metric(summary: pd.DataFrame, metric: str, ylabel: str, output_file: Pa
         "access_device",
         "touch_mode",
         "managed_policy",
+        "copy_buffer_mode",
         "random_kernel",
         "pointer_chase_chains",
     ]
@@ -128,6 +131,15 @@ def main() -> None:
     output_dir = Path(args.output_dir)
 
     df = pd.read_csv(input_path)
+    legacy_mode = (df["experiment_mode"].eq("explicit_copy")
+                   if "experiment_mode" in df.columns
+                   else df["access_pattern"].str.startswith("copy_"))
+    fallback_mode = pd.Series("not_applicable", index=df.index)
+    fallback_mode.loc[legacy_mode] = "legacy"
+    if "copy_buffer_mode" not in df.columns:
+        df["copy_buffer_mode"] = fallback_mode
+    else:
+        df["copy_buffer_mode"] = df["copy_buffer_mode"].fillna(fallback_mode)
     if "random_kernel" not in df.columns:
         df["random_kernel"] = "not_applicable"
     if "pointer_chase_chains" not in df.columns:
@@ -177,6 +189,7 @@ def main() -> None:
         "access_device",
         "touch_mode",
         "managed_policy",
+        "copy_buffer_mode",
         "random_kernel",
         "pointer_chase_chains",
         "size_label",

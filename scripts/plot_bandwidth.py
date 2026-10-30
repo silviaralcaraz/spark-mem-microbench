@@ -122,6 +122,9 @@ def bandwidth_label_cols(df: pd.DataFrame, candidate_cols: list[str]) -> list[st
     if "random_kernel" in df.columns and should_show_column(df, "random_kernel"):
         label_cols.append("random_kernel")
 
+    if "copy_buffer_mode" in df.columns and (df["copy_buffer_mode"] != "not_applicable").any():
+        label_cols.append("copy_buffer_mode")
+
     return label_cols
 
 
@@ -256,6 +259,17 @@ def main() -> None:
     output_dir = Path(args.output_dir)
 
     df = pd.read_csv(input_path)
+    # Old explicit-copy results used an initialized source and untouched host
+    # destination. Keep that asymmetric baseline separate from the new modes.
+    legacy_mode = (df["experiment_mode"].eq("explicit_copy")
+                   if "experiment_mode" in df.columns
+                   else df["access_pattern"].str.startswith("copy_"))
+    fallback_mode = pd.Series("not_applicable", index=df.index)
+    fallback_mode.loc[legacy_mode] = "legacy"
+    if "copy_buffer_mode" not in df.columns:
+        df["copy_buffer_mode"] = fallback_mode
+    else:
+        df["copy_buffer_mode"] = df["copy_buffer_mode"].fillna(fallback_mode)
 
     if "random_kernel" not in df.columns:
         df["random_kernel"] = "not_applicable"
@@ -300,6 +314,7 @@ def main() -> None:
         "random_kernel",
         "touch_mode",
         "managed_policy",
+        "copy_buffer_mode",
         "size_label",
         "size_order",
     ]

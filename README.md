@@ -120,3 +120,62 @@ results/<timestamp>-campaign/
 Use `CAMPAIGN_NAME=<name>` to replace the default `campaign` suffix.
 
 See [scripts/README.md](scripts/README.md) for detailed workflow, clean filters, and plotting commands.
+
+### Explicit-copy buffer preparation
+
+Explicit-copy experiments now run all three buffer modes by default. Select one
+or a comma-separated list with `--copy-buffer-mode cold,pretouched,pinned` (or
+`all`). This option is independent of `--touch`, which selects single-device
+experiments.
+
+```bash
+./build/cuda_memory_bench --mode explicit_copy \
+  --copy-direction h2d,d2h,roundtrip \
+  --copy-buffer-mode all --size 256MiB,1GiB \
+  --warmup 5 --repetitions 30 --output results/copy_modes.csv
+```
+
+| Mode | Host buffers | H2D device destination | D2H host destination |
+|---|---|---|---|
+| `cold` | Fresh pageable anonymous mappings | Newly allocated, untouched by benchmark | Newly mapped, untouched |
+| `pretouched` | Fresh pageable anonymous mappings | Fully zeroed and synchronized before timing | Fully zeroed before timing |
+| `pinned` | `cudaMallocHost`, released with `cudaFreeHost` | Fully zeroed and synchronized before timing | Fully zeroed before timing |
+
+Sources always contain initialized data before copying: CPU writes the H2D
+source; a synchronized GPU kernel writes the standalone D2H source. Cold means
+**first copy into an untouched destination**, not an uninitialized source or a
+flushed cache. Pageable buffers use `mmap`/`munmap` in both treatments rather than
+`malloc`/`free`, so heap reuse cannot silently pre-populate a cold host destination.
+The OS selects the default page policy for both pageable treatments.
+
+Every repetition, including warmups, allocates and frees its own buffers. A fresh
+`cudaMalloc` destination is untouched by benchmark code, but CUDA may commit or
+reuse physical memory during allocation; the cold H2D case does not guarantee
+that physical page allocation is deferred until the copy. Pinned allocation may
+populate pages during `alloc_time_us`.
+
+Each direction retains wall-clock timing around `cudaMemcpy` followed by
+`cudaDeviceSynchronize`. Allocation, source initialization, destination
+pre-touching, and checksum reads are outside the copy timers. Preparation is
+reported in `initialization_time_us`; for `h2d_gpu_read`, CPU source production
+remains in `producer_time_us` and destination preparation is outside its pipeline
+timer.
+
+Roundtrip runs H2D then D2H with separate host source and destination buffers.
+In cold mode, both copy destinations start untouched; D2H reads the device data
+just written by H2D. Its `access_time_us` is the sum of both copy times, and its
+bandwidth counts `2 * size_bytes`.
+
+The appended CSV column `copy_buffer_mode` identifies the treatment; other
+experiment families use `not_applicable`. The `allocator` column continues to
+identify the device allocation (`cudaMalloc`), while `touch_mode` is `cold` for
+the cold treatment and `warm` otherwise. Summaries, bandwidth plots, and raw
+campaign merging keep buffer modes separate. Older explicit-copy CSVs without
+this column are labeled `legacy` because their preparation was asymmetric.
+
+With the launcher:
+
+```bash
+MODE=explicit_copy COPY_DIRECTION=h2d,d2h,roundtrip COPY_BUFFER_MODE=all \
+  SIZE=256MiB,1GiB ./scripts/run_microbench.sh
+```

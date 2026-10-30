@@ -489,3 +489,12 @@ RANDOM_SEED=12345 ./scripts/run_campaigns.sh
 RANDOM_SEED=67890 ./scripts/run_campaigns.sh
 RANDOM_SEED=42 ./scripts/run_campaigns.sh
 ```
+
+### Explicit-copy buffer modes
+
+Set `COPY_BUFFER_MODE=all` (default), `cold`, `pretouched`, `pinned`, or a
+comma-separated list when `MODE=explicit_copy` or `MODE=all`. The launcher passes
+this as `--copy-buffer-mode` and records it in metadata. See the root README's
+"Explicit-copy buffer preparation" section for allocation and timing semantics.
+The summary and bandwidth plots retain the `copy_buffer_mode` dimension, and raw
+campaign merges include it in row identity.

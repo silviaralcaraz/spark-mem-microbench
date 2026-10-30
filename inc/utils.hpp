@@ -26,6 +26,8 @@ std::string cpu_read_kernel_to_string(CpuReadKernel kernel);
 std::string random_kernel_to_string(RandomKernel kernel);
 std::string pointer_chase_layout_to_string(PointerChaseLayout layout);
 
+std::string copy_buffer_mode_to_string(CopyBufferMode mode);
+
 std::string size_label(size_t bytes);
 
 bool is_valid_combination(MemAllocator allocator,

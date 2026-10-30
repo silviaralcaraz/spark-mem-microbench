@@ -101,6 +101,17 @@ def main() -> None:
 
     df = pd.read_csv(input_path)
     validate_columns(df)
+    # Old explicit-copy results used an initialized source and untouched host
+    # destination. Keep that asymmetric baseline separate from the new modes.
+    legacy_mode = (df["experiment_mode"].eq("explicit_copy")
+                   if "experiment_mode" in df.columns
+                   else df["access_pattern"].str.startswith("copy_"))
+    fallback_mode = pd.Series("not_applicable", index=df.index)
+    fallback_mode.loc[legacy_mode] = "legacy"
+    if "copy_buffer_mode" not in df.columns:
+        df["copy_buffer_mode"] = fallback_mode
+    else:
+        df["copy_buffer_mode"] = df["copy_buffer_mode"].fillna(fallback_mode)
 
     # Keep older CSVs readable while ensuring new random implementations are
     # always separated in the summary grouping.
@@ -175,6 +186,7 @@ def main() -> None:
         "access_pattern",
         "touch_mode",
         "managed_policy",
+        "copy_buffer_mode",
         "pointer_chase_chains",
         "size_label",
         "size_order",

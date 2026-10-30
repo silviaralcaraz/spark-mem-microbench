@@ -157,6 +157,8 @@ namespace
         row.access_pattern = access_label_for_case(exp);
         row.touch_mode = touch_mode_to_string(touch_mode_for_case(exp));
         row.managed_policy = managed_policy_to_string(managed_policy_for_case(exp));
+        if (exp.mode == ExperimentMode::ExplicitCopy)
+            row.copy_buffer_mode = copy_buffer_mode_to_string(exp.explicit_copy.buffer_mode);
 
         row.size_bytes = exp.size_bytes;
         row.size_label = size_label(exp.size_bytes);
@@ -695,6 +697,7 @@ namespace
                   << row.access_pattern << " "
                   << row.touch_mode << " "
                   << row.managed_policy << " "
+                  << "copy_buffer_mode=" << row.copy_buffer_mode << " "
                   << "access_repeats=" << row.access_repeats << " "
                   << "cpu_read_kernel=" << row.cpu_read_kernel << " "
                   << "random_kernel=" << row.random_kernel << " "
@@ -740,6 +743,8 @@ namespace
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
                   << size_label(exp.size_bytes) << ","
+                  << "copy_buffer_mode=" << (exp.mode == ExperimentMode::ExplicitCopy
+                      ? copy_buffer_mode_to_string(exp.explicit_copy.buffer_mode) : "not_applicable") << ","
                   << "seed=" << exp.random_seed << ","
                   << "\n";
     }
@@ -804,9 +809,11 @@ namespace
                 size.n_bytes,
                 exp.cpu_threads,
                 exp.explicit_copy.consumer_pattern,
-                random_plan);
+                random_plan,
+                exp.explicit_copy.buffer_mode);
 
             row.alloc_time_us = result.alloc_time_us;
+            row.initialization_time_us = result.initialization_time_us;
             row.h2d_time_us = result.h2d_time_us;
             row.d2h_time_us = result.d2h_time_us;
             row.access_time_us = result.access_time_us;
