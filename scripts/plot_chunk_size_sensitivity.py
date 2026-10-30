@@ -25,7 +25,7 @@ OPERATIONS = ["random_read", "random_write"]
 
 def plot_paper(rows, sizes, args):
     """A compact two-column-width figure: operations in rows, layouts in columns."""
-    treatments = [(chunk, f"{chunk} MiB") for chunk in CHUNKS]
+    treatments = [(chunk, f"Chunks = {chunk} MiB") for chunk in args.paper_chunks]
     medians = {(int(r["chunk_size_bytes"]) // 2**20, r["operation"],
                 r["allocator"], int(r["size_bytes"])): float(r["median_gb_s"]) for r in rows}
     if args.global_input:
@@ -45,7 +45,7 @@ def plot_paper(rows, sizes, args):
                 groups.setdefault((0, row["access_pattern"], row["allocator"], size), []).append(
                     float(row["bandwidth_gb_s"]))
         medians.update({key: statistics.median(values) for key, values in groups.items()})
-        treatments.insert(0, (0, "Global*"))
+        treatments.append((0, "Full buffer"))
     plt.rcParams.update({"font.family": "STIXGeneral", "font.size": 8.5,
                          "pdf.fonttype": 42, "ps.fonttype": 42,
                          "axes.linewidth": 0.6, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5})
@@ -74,36 +74,27 @@ def plot_paper(rows, sizes, args):
     axes[0, 0].set_ylabel("Read", fontsize=9, labelpad=4)
     axes[1, 0].set_ylabel("Write", fontsize=9, labelpad=4)
     fig.supylabel("Effective bandwidth (GB/s)", x=0.007, y=0.58, fontsize=9)
-    fig.supxlabel("Buffer size (GiB)", y=0.12, fontsize=9)
+    fig.supxlabel("Buffer size (GiB)", y=0.015, fontsize=9)
     fig.legend(handles=handles, labels=[a[1] for a in ALLOCATORS], ncol=5,
-               loc="lower center", bbox_to_anchor=(0.51, 0.005), frameon=False,
+               loc="upper center", bbox_to_anchor=(0.51, 0.995), frameon=True,
+               fancybox=False, edgecolor="0.4", facecolor="white", framealpha=1,
                fontsize=7.7, handlelength=1.4, handletextpad=0.35, columnspacing=0.9)
-    fig.subplots_adjust(left=0.085, right=0.995, top=0.90, bottom=0.255,
+    fig.subplots_adjust(left=0.085, right=0.995, top=0.80, bottom=0.15,
                         hspace=0.14, wspace=0.12)
     args.output_prefix.parent.mkdir(parents=True, exist_ok=True)
-    for extension in ("pdf", "png"):
-        path = Path(f"{args.output_prefix}.{extension}")
-        fig.savefig(path, dpi=240)
-        print(f"Saved: {path}")
-    plt.close(fig)
     caption = ("Median effective GPU payload bandwidth for pointer-chase reads (top) and "
                "writes (bottom), across five allocators and 1–32 GiB buffers. "
                "Columns identify traversal layouts and serial chunk sizes. "
                "All runs use warm GPU initialization, no prefetch, and 98,304 workers per launch. "
                "Chunked medians use three measured repetitions from the matching-configuration "
-               "1–4 and 8–32 GiB campaigns. ")
+               "1–4 and 8–32 GiB campaigns. "
+               "The malloc and malloc+cudaHostRegister curves often overlap. ")
     if args.global_input:
-        caption += "*Global uses five measured repetitions from a separate September campaign."
-    Path(f"{args.output_prefix}.caption.txt").write_text(caption + "\n")
-    Path(f"{args.output_prefix}.tex").write_text(
-        "\\begin{figure*}[t]\n"
-        "  \\centering\n"
-        f"  \\includegraphics[width=\\textwidth]{{{args.output_prefix}.pdf}}\n"
-        f"  \\caption{{{caption.replace('–', '--')}}}\n"
-        f"  \\label{{fig:{args.output_prefix.name.replace('_', '-')}}}\n"
-        "  \\Description{Median read and write bandwidth for five GPU memory allocation "
-        "methods, grouped by pointer-chase layout and total buffer size.}\n"
-        "\\end{figure*}\n")
+        caption += "Full-buffer traversal uses five measured repetitions from a separate September campaign."
+    path = Path(f"{args.output_prefix}.pdf")
+    fig.savefig(path, metadata={"Title": "GPU pointer-chase chunks", "Subject": caption})
+    print(f"Saved: {path}")
+    plt.close(fig)
 
 
 def main():
@@ -114,10 +105,18 @@ def main():
     parser.add_argument("--chunk-size", type=int, choices=CHUNKS,
                         help="Render one chunk size (MiB) as a two-panel linear figure")
     parser.add_argument("--paper", action="store_true",
-                        help="Compact 7-inch-wide median-only figure with all chunk sizes")
+                        help="Compact 7-inch-wide median-only PDF with all chunk sizes")
+    parser.add_argument("--paper-chunks", nargs="+", type=int, choices=CHUNKS,
+                        default=None, metavar="MiB",
+                        help="Chunk columns for --paper, e.g. 128 256 512; Full buffer is placed last")
     parser.add_argument("--global-input", type=Path,
                         help="Optional historical global raw CSV, only for --paper")
     args = parser.parse_args()
+    if args.paper_chunks is not None and not args.paper:
+        parser.error("--paper-chunks requires --paper")
+    if args.paper_chunks is not None and len(args.paper_chunks) != len(set(args.paper_chunks)):
+        parser.error("--paper-chunks must not repeat a chunk size")
+    args.paper_chunks = args.paper_chunks if args.paper_chunks is not None else CHUNKS
     with args.input.open() as stream:
         rows = [r for r in csv.DictReader(stream) if r["layout"] == "chunked_serial"
                 and int(r["chunk_size_bytes"]) // 2**20 in CHUNKS]
@@ -130,7 +129,7 @@ def main():
         if key in points:
             raise ValueError(f"Duplicate measurement: {key}")
         points[key] = r
-    for chunk in CHUNKS:
+    for chunk in (args.paper_chunks if args.paper else CHUNKS):
         for op in OPERATIONS:
             for allocator, _, _, _ in ALLOCATORS:
                 for size in sizes:
@@ -138,7 +137,7 @@ def main():
                         raise ValueError(f"Missing measurement: {chunk}, {op}, {allocator}, {size}")
     if args.paper:
         if args.chunk_size:
-            parser.error("--paper includes all chunk sizes; omit --chunk-size")
+            parser.error("Use --paper-chunks to select paper columns; omit --chunk-size")
         plot_paper(rows, sizes, args)
         return
     if args.global_input:
@@ -192,7 +191,7 @@ def main():
                             bottom=0.36 if single else 0.16,
                             hspace=0.43, wspace=0.22)
         suffix = "" if scale == "linear" else "_log"
-        for extension in ("pdf", "png"):
+        for extension in ("pdf",):
             path = Path(f"{args.output_prefix}{suffix}.{extension}")
             fig.savefig(path, dpi=220)
             print(f"Saved: {path}")
