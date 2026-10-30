@@ -142,7 +142,12 @@ experiments.
 | `pinned` | `cudaMallocHost`, released with `cudaFreeHost` | Fully zeroed and synchronized before timing | Fully zeroed before timing |
 
 Sources always contain initialized data before copying: CPU writes the H2D
-source; a synchronized GPU kernel writes the standalone D2H source. Cold means
+source; a synchronized GPU kernel writes the standalone D2H source.
+`--cpu-threads` (launcher: `CPU_THREADS`) controls host source initialization and
+host destination pre-touching in every copy direction. It also identifies each
+case in the CSV and summary. Cold destinations remain untouched;
+device initialization stays on the GPU. Set `OMP_DYNAMIC=FALSE` to disable
+OpenMP dynamic team resizing when requesting an exact initialization team size. Cold means
 **first copy into an untouched destination**, not an uninitialized source or a
 flushed cache. Pageable buffers use `mmap`/`munmap` in both treatments rather than
 `malloc`/`free`, so heap reuse cannot silently pre-populate a cold host destination.

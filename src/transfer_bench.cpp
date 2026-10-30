@@ -158,7 +158,14 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         // Sources always contain valid data. Only cold destinations remain
         // untouched. Pinned allocation may itself populate pages in alloc_time_us.
         if (buffer_mode != CopyBufferMode::Cold && host_dst)
-            std::memset(host_dst, 0, bytes);
+        {
+            // Populate destination pages with the requested initialization team.
+            // Keep zeros distinct from the source pattern for checksum checks.
+            const auto signed_n = static_cast<std::int64_t>(n);
+#pragma omp parallel for schedule(static) num_threads(cpu_threads)
+            for (std::int64_t i = 0; i < signed_n; ++i)
+                host_dst[static_cast<size_t>(i)] = 0;
+        }
         if (direction == CopyDirection::D2H)
             gpu_initialize(device_data, n, gpu_config);
         else if (buffer_mode != CopyBufferMode::Cold)
@@ -185,7 +192,7 @@ TransferResult run_explicit_transfer_benchmark(CopyDirection direction,
         }
         else if (host_src)
         {
-            cpu_sequential_write(host_src, n, 1);
+            cpu_sequential_write(host_src, n, cpu_threads);
         }
 
         // Pipeline producer work is already reported separately.

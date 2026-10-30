@@ -32,6 +32,7 @@ class ExplicitCopyCLI(unittest.TestCase):
                 with self.subTest(mode=row["copy_buffer_mode"], pattern=row["access_pattern"],
                                   size=row["size_label"], repetition=row["repetition"]):
                     self.assertEqual(row["status"], "ok", row)
+                    self.assertEqual(int(row["cpu_threads"]), 1)
                     self.assertEqual(row["touch_mode"],
                                      "cold" if row["copy_buffer_mode"] == "cold" else "warm")
                     self.assertGreater(float(row["initialization_time_us"]), 0)
@@ -55,13 +56,33 @@ class ExplicitCopyCLI(unittest.TestCase):
                         expected_bw /= duration * 1000
                         self.assertAlmostEqual(float(row["bandwidth_gb_s"]), expected_bw, delta=0.001)
 
+    def test_twenty_thread_initialization(self):
+        with tempfile.TemporaryDirectory(prefix="explicit-copy-threads-") as root:
+            output = Path(root) / "copies.csv"
+            result = self.run_bench(BASE + ["--copy-direction", "all", "--cpu-threads", "20",
+                "--size", "64KiB", "--warmup", "0", "--repetitions", "1",
+                "--output", str(output)])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with output.open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 12)
+            for row in rows:
+                self.assertEqual(row["status"], "ok", row)
+                self.assertEqual(int(row["cpu_threads"]), 20)
+                if row["access_pattern"] != "copy_h2d":
+                    n = int(row["size_bytes"]) // 8
+                    self.assertEqual(int(row["checksum"]), n * (n + 1) // 2)
+
     def test_selection_and_invalid_mode(self):
         with tempfile.TemporaryDirectory(prefix="explicit-copy-cli-") as root:
             output = Path(root) / "selection.csv"
             result = self.run_bench(BASE + ["--copy-direction", "h2d,d2h",
-                "--copy-buffer-mode", "cold,pinned,cold", "--dry-run", "--output", str(output)])
+                "--copy-buffer-mode", "cold,pinned,cold", "--cpu-threads", "1,20",
+                "--dry-run", "--output", str(output)])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("Generated experiment cases:    8", result.stdout)
+            self.assertIn("Generated experiment cases:    16", result.stdout)
+            self.assertIn("cpu_threads=1,", result.stdout)
+            self.assertIn("cpu_threads=20,", result.stdout)
             self.assertIn("copy_buffer_mode=cold", result.stdout)
             self.assertIn("copy_buffer_mode=pinned", result.stdout)
             self.assertNotIn("copy_buffer_mode=pretouched", result.stdout)

@@ -813,6 +813,7 @@ void print_help(const char *program_name)
         << "\n"
         << "  --cpu-threads <all|list>\n"
         << "      CPU worker thread counts for CPU operations. In producer-consumer cases, this applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU. Default: 1.\n"
+        << "      In explicit-copy cases, controls host source initialization and destination pre-touching.\n"
         << "      all expands to 1,10,20.\n"
         << "\n"
         << "  --access-repeats <all|list>\n"
@@ -1569,12 +1570,7 @@ static void generate_explicit_copy_baseline_cases(const BenchmarkConfig &config,
             {
                 for (size_t size : config.sizes)
                 {
-                    const std::vector<uint32_t> cpu_thread_options =
-                        direction == CopyDirection::H2DThenGPURead
-                            ? config.cpu_threads
-                            : std::vector<uint32_t>{0};
-
-                    for (uint32_t cpu_threads : cpu_thread_options)
+                    for (uint32_t cpu_threads : config.cpu_threads)
                     {
                         ExperimentCase exp{};
                         exp.mode = ExperimentMode::ExplicitCopy;
