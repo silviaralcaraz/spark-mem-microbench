@@ -16,8 +16,10 @@ add_library(cuda_memory_bench_core
     src/bench_launcher.cpp
     src/cpu_access.cpp
     src/csv_writer.cpp
+    src/pointer_chase_info.cpp
     src/gpu_access.cu
     src/mem_backends.cpp
+    src/host_mapping.cpp
     src/mem_info.cpp
     src/utils.cpp
     src/transfer_bench.cpp
@@ -49,3 +51,21 @@ add_executable(cuda_memory_bench
 target_link_libraries(cuda_memory_bench PRIVATE
     cuda_memory_bench_core
 )
+
+option(BUILD_TESTING "Build pointer-chase correctness tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
+    add_executable(host_mapping_test tests/host_mapping_test.cpp)
+    target_link_libraries(host_mapping_test PRIVATE cuda_memory_bench_core)
+    add_test(NAME host_mapping COMMAND host_mapping_test)
+    add_executable(pointer_chase_test tests/pointer_chase_test.cpp)
+    target_link_libraries(pointer_chase_test PRIVATE cuda_memory_bench_core)
+    add_test(NAME pointer_chase COMMAND pointer_chase_test)
+    set_tests_properties(pointer_chase PROPERTIES SKIP_RETURN_CODE 77)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME pointer_chase_cli
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pointer_chase_cli.py
+                    $<TARGET_FILE:cuda_memory_bench>)
+    endif()
+endif()

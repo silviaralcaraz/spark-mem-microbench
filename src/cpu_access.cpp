@@ -268,7 +268,8 @@ bench::data_t cpu_pointer_chase_write(
     return checksum;
 }
 
-PointerChasePlan make_pointer_chase_plan(size_t n, uint64_t seed, size_t chain_count)
+PointerChasePlan make_pointer_chase_plan(size_t n, uint64_t seed, size_t chain_count,
+                                        PointerChaseLayout layout, size_t chunk_elements)
 {
     if (n == 0)
     {
@@ -280,33 +281,76 @@ PointerChasePlan make_pointer_chase_plan(size_t n, uint64_t seed, size_t chain_c
         throw std::runtime_error("Pointer-chase chain count must be > 0");
     }
 
-    chain_count = std::min(chain_count, n);
-
-    const std::vector<bench::index_t> order = make_random_indices(n, seed);
-
     PointerChasePlan plan;
-    plan.next.resize(n);
-    plan.starts.resize(chain_count);
-    plan.lengths.resize(chain_count);
-
-    const size_t base_length = n / chain_count;
-    const size_t remainder = n % chain_count;
-
-    for (size_t chain = 0; chain < chain_count; ++chain)
+    plan.layout = layout;
+    plan.chunk_elements = layout == PointerChaseLayout::Global ? n : chunk_elements;
+    if (plan.chunk_elements == 0 || n % plan.chunk_elements != 0)
     {
-        const size_t begin =
-            base_length * chain + std::min(chain, remainder);
-        const size_t end =
-            base_length * (chain + 1) + std::min(chain + 1, remainder);
+        throw std::runtime_error("Pointer-chase chunk size must divide the payload size");
+    }
+    plan.chunk_count = n / plan.chunk_elements;
 
-        plan.starts[chain] = order[begin];
-        plan.lengths[chain] = end - begin;
+    if (layout == PointerChaseLayout::Global)
+    {
+        chain_count = std::min(chain_count, n);
+    }
+    else if ((layout == PointerChaseLayout::ChunkedConcurrent &&
+              chain_count % plan.chunk_count != 0) ||
+             (layout == PointerChaseLayout::ChunkedSerial &&
+              chain_count > plan.chunk_elements) ||
+             (layout == PointerChaseLayout::ChunkedConcurrent &&
+              chain_count / plan.chunk_count > plan.chunk_elements))
+    {
+        throw std::runtime_error("Invalid pointer-chase chain distribution across chunks");
+    }
 
-        for (size_t position = begin; position < end; ++position)
+    const size_t chains_per_chunk = layout == PointerChaseLayout::ChunkedSerial
+                                       ? chain_count
+                                       : chain_count / plan.chunk_count;
+    std::vector<bench::index_t> order;
+    if (layout == PointerChaseLayout::Global)
+    {
+        order = make_random_indices(n, seed);
+    }
+    else
+    {
+        if (n - 1 > static_cast<size_t>(std::numeric_limits<bench::index_t>::max()))
         {
-            const size_t next_position =
-                position + 1 < end ? position + 1 : begin;
-            plan.next[order[position]] = order[next_position];
+            throw std::runtime_error("Pointer-chase payload exceeds the 32-bit index range");
+        }
+        order.resize(n);
+        std::iota(order.begin(), order.end(), static_cast<bench::index_t>(0));
+        std::mt19937_64 rng(seed);
+        for (size_t chunk = 0; chunk < plan.chunk_count; ++chunk)
+        {
+            std::shuffle(order.begin() + chunk * plan.chunk_elements,
+                         order.begin() + (chunk + 1) * plan.chunk_elements, rng);
+        }
+    }
+
+    plan.next.resize(n);
+    plan.starts.resize(chains_per_chunk * plan.chunk_count);
+    plan.lengths.resize(plan.starts.size());
+
+    const size_t base_length = plan.chunk_elements / chains_per_chunk;
+    const size_t remainder = plan.chunk_elements % chains_per_chunk;
+
+    for (size_t chunk = 0; chunk < plan.chunk_count; ++chunk)
+    {
+        const size_t offset = chunk * plan.chunk_elements;
+        for (size_t chain = 0; chain < chains_per_chunk; ++chain)
+        {
+            const size_t begin = offset + base_length * chain + std::min(chain, remainder);
+            const size_t end = offset + base_length * (chain + 1) + std::min(chain + 1, remainder);
+            const size_t chain_id = chunk * chains_per_chunk + chain;
+            plan.starts[chain_id] = order[begin];
+            plan.lengths[chain_id] = end - begin;
+
+            for (size_t position = begin; position < end; ++position)
+            {
+                const size_t next_position = position + 1 < end ? position + 1 : begin;
+                plan.next[order[position]] = order[next_position];
+            }
         }
     }
 

@@ -24,6 +24,7 @@ std::string touch_mode_to_string(TouchMode mode);
 std::string managed_policy_to_string(ManagedPolicy policy);
 std::string cpu_read_kernel_to_string(CpuReadKernel kernel);
 std::string random_kernel_to_string(RandomKernel kernel);
+std::string pointer_chase_layout_to_string(PointerChaseLayout layout);
 
 std::string size_label(size_t bytes);
 

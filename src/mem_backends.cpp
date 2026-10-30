@@ -6,6 +6,10 @@ void *allocate_memory(MemAllocator kind, size_t bytes)
 
     switch (kind)
     {
+    case MemAllocator::MmapSmall:
+    case MemAllocator::MmapTHP:
+        ptr = allocate_host_mapping(bytes, kind == MemAllocator::MmapTHP);
+        break;
     case MemAllocator::Malloc:
         ptr = std::malloc(bytes);
         if (!ptr)
@@ -38,7 +42,7 @@ void *allocate_memory(MemAllocator kind, size_t bytes)
     return ptr;
 }
 
-void free_memory(MemAllocator kind, void *ptr)
+void free_memory(MemAllocator kind, void *ptr, size_t bytes)
 {
     if(!ptr)
     {
@@ -47,6 +51,10 @@ void free_memory(MemAllocator kind, void *ptr)
 
     switch (kind)
     {
+    case MemAllocator::MmapSmall:
+    case MemAllocator::MmapTHP:
+        free_host_mapping(ptr, bytes);
+        break;
     case MemAllocator::Malloc:
         std::free(ptr);
         break;      

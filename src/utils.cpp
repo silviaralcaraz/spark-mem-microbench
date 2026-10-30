@@ -1,5 +1,19 @@
 #include "utils.hpp"
 
+std::string pointer_chase_layout_to_string(PointerChaseLayout layout)
+{
+    switch (layout)
+    {
+    case PointerChaseLayout::Global:
+        return "global";
+    case PointerChaseLayout::ChunkedConcurrent:
+        return "chunked_concurrent";
+    case PointerChaseLayout::ChunkedSerial:
+        return "chunked_serial";
+    }
+    return "unknown";
+}
+
 std::string experiment_mode_to_string(ExperimentMode mode)
 {
     switch (mode)
@@ -29,6 +43,10 @@ std::string allocator_to_string(MemAllocator kind)
         return "cudaHostAlloc";
     case MemAllocator::MallocPlusCudaHostRegistered:
         return "mallocPlusCudaHostRegistered";
+    case MemAllocator::MmapSmall:
+        return "mmap_small";
+    case MemAllocator::MmapTHP:
+        return "mmap_thp";
     }
 
     return "unknown";

@@ -1,4 +1,5 @@
 #include "bench_config.hpp"
+#include "mem_backends.hpp"
 
 static std::string to_lower(std::string value)
 {
@@ -292,9 +293,17 @@ MemAllocator parse_allocator(const std::string &value)
     {
         return MemAllocator::MallocPlusCudaHostRegistered;
     }
+    if (v == "mmap_small")
+    {
+        return MemAllocator::MmapSmall;
+    }
+    if (v == "mmap_thp")
+    {
+        return MemAllocator::MmapTHP;
+    }
     throw std::runtime_error(
         "Invalid allocator: " + value +
-        ". Valid values: malloc, cudaMalloc, cudaMallocManaged, cudaHostAlloc, mallocPlusCudaHostRegistered");
+        ". Valid values: malloc, cudaMalloc, cudaMallocManaged, cudaHostAlloc, mallocPlusCudaHostRegistered, mmap_small, mmap_thp");
 }
 
 AccessDevice parse_access_device(const std::string &value)
@@ -393,6 +402,25 @@ CpuReadKernel parse_cpu_read_kernel(const std::string &value)
         "Invalid CPU read kernel: " + value +
         ". Valid values: scalar, cache_aware");
 }
+PointerChaseLayout parse_pointer_chase_layout(const std::string &value)
+{
+    const std::string v = to_lower(trim(value));
+    if (v == "global")
+    {
+        return PointerChaseLayout::Global;
+    }
+    if (v == "chunked_concurrent")
+    {
+        return PointerChaseLayout::ChunkedConcurrent;
+    }
+    if (v == "chunked_serial")
+    {
+        return PointerChaseLayout::ChunkedSerial;
+    }
+    throw std::invalid_argument(
+        "--pointer-chase-layout must be global, chunked_concurrent, or chunked_serial");
+}
+
 RandomKernel parse_random_kernel(const std::string &value)
 {
     std::string v = to_lower(trim(value));
@@ -784,6 +812,15 @@ void print_help(const char *program_name)
         << "  --pointer-chase-chains <auto|N>\n"
         << "      Pointer-chase chain count. Default: auto.\n"
         << "      auto follows the CPU thread count or GPU launch geometry.\n"
+        << "      For serial chunks, N is the worker-chain count in each chunk.\n"
+        << "  --pointer-chase-layout <global|chunked_concurrent|chunked_serial>\n"
+        << "      Default: global. Chunked layouts require single-device GPU pointer-chase access\n"
+        << "      and an explicit chain count.\n"
+        << "  --pointer-chase-chunk-size <SIZE>\n"
+        << "      Default: 256MiB; ignored for global access. Must divide the payload.\n"
+        << "  --pointer-chase-info-output <PATH>\n"
+        << "      JSONL diagnostics without changing the raw CSV. Chunked or mmap runs create\n"
+        << "      <output>.pointer_chase.jsonl automatically if no path is given.\n"
         << "  --allocator <all|list>\n"
         << "      Valid values:\n"
         << "        malloc\n"
@@ -791,6 +828,9 @@ void print_help(const char *program_name)
         << "        cudaMallocManaged\n"
         << "        cudaHostAlloc\n"
         << "        mallocPlusCudaHostRegistered\n"
+        << "        mmap_small, mmap_thp (experimental; excluded from all)\n"
+        << "      mmap variants require single_device + gpu + random + pointer_chase,\n"
+        << "      warm touch, no_prefetch, and PMD-size-aligned buffer sizes.\n"
         << "      Examples:\n"
         << "        --allocator all\n"
         << "        --allocator cudaMalloc\n"
@@ -898,6 +938,24 @@ void print_help(const char *program_name)
  */
 void validate_config(const BenchmarkConfig &config)
 {
+    if (std::any_of(config.allocators.begin(), config.allocators.end(), is_host_mapping))
+    {
+        if (config.modes != std::vector<ExperimentMode>{ExperimentMode::SingleDevice} ||
+            config.devices != std::vector<AccessDevice>{AccessDevice::GPU} ||
+            config.access_patterns != std::vector<AccessPattern>{AccessPattern::Random} ||
+            config.random_kernels != std::vector<RandomKernel>{RandomKernel::PointerChase} ||
+            config.touch_modes != std::vector<TouchMode>{TouchMode::Warm} ||
+            config.managed_policies != std::vector<ManagedPolicy>{ManagedPolicy::NoPrefetch})
+        {
+            throw std::runtime_error("mmap variants require single_device + gpu + random + pointer_chase + warm + no_prefetch");
+        }
+        const size_t alignment = host_huge_page_size();
+        for (size_t bytes : config.sizes)
+        {
+            if (bytes == 0 || bytes % alignment != 0)
+                throw std::runtime_error("mmap sizes must be positive multiples of the host PMD page size");
+        }
+    }
     if (config.warmup < 0)
     {
         throw std::runtime_error("warmup must be >= 0");
@@ -979,6 +1037,44 @@ void validate_config(const BenchmarkConfig &config)
     if (config.managed_policies.empty())
     {
         throw std::runtime_error("at least one managed-memory policy is required");
+    }
+
+    if (config.pointer_chase_layout != PointerChaseLayout::Global)
+    {
+        if (config.modes != std::vector<ExperimentMode>{ExperimentMode::SingleDevice} ||
+            config.devices != std::vector<AccessDevice>{AccessDevice::GPU} ||
+            config.access_patterns != std::vector<AccessPattern>{AccessPattern::Random} ||
+            config.random_kernels != std::vector<RandomKernel>{RandomKernel::PointerChase})
+        {
+            throw std::runtime_error(
+                "Chunked layouts require --mode single_device --device gpu "
+                "--access-pattern random --random-kernel pointer_chase");
+        }
+        if (config.pointer_chase_chains == 0)
+        {
+            throw std::runtime_error("Chunked layouts require an explicit --pointer-chase-chains N");
+        }
+        const size_t chunk = config.pointer_chase_chunk_size;
+        if (chunk < sizeof(bench::data_t) || chunk % sizeof(bench::data_t) != 0)
+        {
+            throw std::runtime_error("Pointer-chase chunk size must be a positive multiple of element size");
+        }
+        for (size_t size : config.sizes)
+        {
+            if (size % chunk != 0)
+            {
+                throw std::runtime_error("Pointer-chase chunk size must divide every payload size");
+            }
+            const size_t chunks = size / chunk;
+            if ((config.pointer_chase_layout == PointerChaseLayout::ChunkedConcurrent &&
+                 (config.pointer_chase_chains % chunks != 0 ||
+                  config.pointer_chase_chains / chunks > chunk / sizeof(bench::data_t))) ||
+                (config.pointer_chase_layout == PointerChaseLayout::ChunkedSerial &&
+                 config.pointer_chase_chains > chunk / sizeof(bench::data_t)))
+            {
+                throw std::runtime_error("Invalid pointer-chase chain distribution across chunks");
+            }
+        }
     }
 }
 
@@ -1072,12 +1168,25 @@ BenchmarkConfig parse_args(int argc, char **argv)
                         "--pointer-chase-chains must be auto or a positive integer");
                 }
 
-                if (config.pointer_chase_chains == 0)
+                if (config.pointer_chase_chains == 0 || value.front() == '-' ||
+                    value.find_first_not_of("0123456789") != std::string::npos)
                 {
                     throw std::invalid_argument(
                         "--pointer-chase-chains must be auto or a positive integer");
                 }
             }
+        }
+        else if (arg == "--pointer-chase-layout")
+        {
+            config.pointer_chase_layout = parse_pointer_chase_layout(require_value(arg));
+        }
+        else if (arg == "--pointer-chase-chunk-size")
+        {
+            config.pointer_chase_chunk_size = parse_size_bytes(require_value(arg));
+        }
+        else if (arg == "--pointer-chase-info-output")
+        {
+            config.pointer_chase_info_output = require_value(arg);
         }
         else if (arg == "--access-repeats")
         {
@@ -1312,6 +1421,8 @@ static void generate_single_device_cases(const BenchmarkConfig &config, std::vec
                                                 : CpuReadKernel::NotApplicable;
                                         exp.random_kernel = random_kernel;
                                         exp.pointer_chase_chains = config.pointer_chase_chains;
+                                        exp.pointer_chase_layout = config.pointer_chase_layout;
+                                        exp.pointer_chase_chunk_size = config.pointer_chase_chunk_size;
 
                                         exp.single_device = {
                                             device,

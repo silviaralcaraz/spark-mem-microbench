@@ -18,4 +18,9 @@
 
 
 void* allocate_memory(MemAllocator kind, size_t bytes);
-void free_memory(MemAllocator kind, void* ptr);
+void free_memory(MemAllocator kind, void* ptr, size_t bytes);
+
+inline bool is_host_mapping(MemAllocator kind)
+{
+    return kind == MemAllocator::MmapSmall || kind == MemAllocator::MmapTHP;
+}

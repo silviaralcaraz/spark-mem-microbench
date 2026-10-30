@@ -56,6 +56,8 @@ struct ExperimentCase
     uint32_t access_repeats = 1;
     RandomKernel random_kernel = RandomKernel::NotApplicable;
     size_t pointer_chase_chains = 0; // 0 selects the device-specific default.
+    PointerChaseLayout pointer_chase_layout = PointerChaseLayout::Global;
+    size_t pointer_chase_chunk_size = 256 * bench::MiB;
     CpuReadKernel cpu_read_kernel = CpuReadKernel::NotApplicable;
 
     SingleDeviceSpec single_device{};
@@ -79,6 +81,7 @@ struct BenchmarkConfig
     int warmup = 1; // the first is a warmup to initialize the system (discarded)
     int reps = 3; // and the rest are the real measurements
     std::string output_csv = "results.csv";
+    std::string pointer_chase_info_output;
 
     uint64_t random_seed = bench::DEFAULT_RANDOM_SEED;
 
@@ -149,6 +152,8 @@ struct BenchmarkConfig
     std::vector<uint32_t> cpu_threads = {1};
     std::vector<uint32_t> access_repeats = {1};
     size_t pointer_chase_chains = 0; // 0 selects the device-specific default.
+    PointerChaseLayout pointer_chase_layout = PointerChaseLayout::Global;
+    size_t pointer_chase_chunk_size = 256 * bench::MiB;
     CpuReadKernel cpu_read_kernel = CpuReadKernel::Scalar;
 
     bool dry_run = false;
@@ -195,6 +200,7 @@ MemAllocator parse_allocator(const std::string &value);
 AccessDevice parse_access_device(const std::string &value);
 TouchMode parse_touch_mode(const std::string &value);
 RandomKernel parse_random_kernel(const std::string &value);
+PointerChaseLayout parse_pointer_chase_layout(const std::string &value);
 ManagedPolicy parse_managed_policy(const std::string &value);
 CpuReadKernel parse_cpu_read_kernel(const std::string &value);
 size_t parse_size_bytes(const std::string &value);

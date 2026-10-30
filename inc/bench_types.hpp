@@ -15,6 +15,7 @@
 #include <string>
 
 #include "constants.hpp"
+#include "host_mapping.hpp"
 
 enum class ExperimentMode
 {
@@ -34,6 +35,13 @@ enum class RandomKernel
     NotApplicable,
     Shuffle,
     PointerChase
+};
+
+enum class PointerChaseLayout
+{
+    Global,
+    ChunkedConcurrent,
+    ChunkedSerial
 };
 enum class AccessOp
 {
@@ -56,7 +64,9 @@ enum class MemAllocator
     CudaMalloc,
     CudaMallocManaged,
     CudaHostAlloc,
-    MallocPlusCudaHostRegistered
+    MallocPlusCudaHostRegistered,
+    MmapSmall,
+    MmapTHP
 };
 
 enum class AccessDevice
@@ -157,6 +167,10 @@ struct BenchmarkRow
     double d2h_time_us = 0.0;
     double free_time_us = 0.0;
     double access_time_us = 0.0;
+    // Diagnostic only; the raw CSV schema stays unchanged.
+    double pointer_chase_kernel_time_us = 0.0;
+    HostMappingObservation mapping_before;
+    HostMappingObservation mapping_after;
     double bandwidth_gb_s = 0.0;
     double producer_time_us = 0.0;
     double consumer_time_us = 0.0;

@@ -84,6 +84,17 @@ count defaults to `auto` (CPU threads on CPU cases; launch geometry and a
 minimum useful chain length on GPU cases) and can be overridden with
 `POINTER_CHASE_CHAINS=N`.
 
+GPU single-device pointer chasing also accepts `POINTER_CHASE_LAYOUT=global`,
+`chunked_concurrent`, or `chunked_serial` and `POINTER_CHASE_CHUNK_SIZE=256MiB`.
+Chunked layouts require an explicit worker count. See
+[random-access kernels](doc/random_access_kernels.md#gpu-chunk-layouts) for
+semantics, diagnostics and a campaign command through 1 GiB.
+
+Experimental `ALLOCATOR=mmap_small` and `ALLOCATOR=mmap_thp` compare dedicated
+host mappings with small-page advice versus a huge-page request. They are
+excluded from `all`; see [verified host mappings](doc/random_access_kernels.md#verified-host-mappings)
+for restrictions, backing verification and the first campaign.
+
 Small smoke campaign with plots for small sizes:
 
 ```bash

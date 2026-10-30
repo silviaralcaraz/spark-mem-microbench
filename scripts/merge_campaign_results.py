@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import Iterable
 
@@ -170,9 +171,28 @@ def main() -> None:
     input_columns: list[list[str]] = []
     source_counts: list[tuple[str, int]] = []
     for input_order, (csv_path, resolved_mode, campaign_dir) in enumerate(resolved):
+        # Chunk layout is deliberately outside the legacy raw CSV schema.
+        # Keep the original run directory and sidecar together rather than lose
+        # treatment identity or mix layouts through --overlap first/last.
+        metadata = csv_path.parent / "metadata.txt"
+        if metadata.is_file():
+            settings = dict(
+                line.split("=", 1) for line in metadata.read_text().splitlines()
+                if "=" in line and not line.startswith("===")
+            )
+            if settings.get("pointer_chase_layout", "global").strip() != "global":
+                raise RuntimeError(f"Keep chunked runs and their sidecars separate: {campaign_dir}")
+        sidecar = Path(str(csv_path) + ".pointer_chase.jsonl")
+        if sidecar.is_file():
+            with sidecar.open() as stream:
+                if any(json.loads(line).get("layout", "global") != "global"
+                       for line in stream if line.strip()):
+                    raise RuntimeError(f"Keep chunked runs and their sidecars separate: {campaign_dir}")
         frame = pd.read_csv(csv_path)
         if frame.empty:
             raise RuntimeError(f"Input CSV is empty: {csv_path}")
+        if "allocator" in frame.columns and frame["allocator"].isin(["mmap_small", "mmap_thp"]).any():
+            raise RuntimeError(f"Keep page-mapping runs and their verification sidecars separate: {campaign_dir}")
         if "experiment_mode" in frame.columns:
             actual_modes = set(frame["experiment_mode"].dropna().astype(str).unique())
             if actual_modes != {resolved_mode}:

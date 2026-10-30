@@ -46,6 +46,8 @@ ACCESS_REPEATS="${ACCESS_REPEATS:-1}"
 CPU_READ_KERNEL="${CPU_READ_KERNEL:-scalar}"
 RANDOM_KERNEL="${RANDOM_KERNEL:-shuffle}"
 POINTER_CHASE_CHAINS="${POINTER_CHASE_CHAINS:-auto}"
+POINTER_CHASE_LAYOUT="${POINTER_CHASE_LAYOUT:-global}"
+POINTER_CHASE_CHUNK_SIZE="${POINTER_CHASE_CHUNK_SIZE:-256MiB}"
 ACCESS_PATTERN="${ACCESS_PATTERN:-all}"
 ACCESS_OP="${ACCESS_OP:-all}"
 PRODUCER="${PRODUCER:-all}"
@@ -155,6 +157,8 @@ echo "Access repeats:    ${ACCESS_REPEATS}"
 echo "CPU read kernel:  ${CPU_READ_KERNEL}"
 echo "Random kernel:    ${RANDOM_KERNEL}"
 echo "Pointer chains:   ${POINTER_CHASE_CHAINS}"
+echo "Pointer layout:   ${POINTER_CHASE_LAYOUT}"
+echo "Chunk size:       ${POINTER_CHASE_CHUNK_SIZE} (ignored for global)"
 echo "Access pattern:   ${ACCESS_PATTERN}"
 echo "Access op:        ${ACCESS_OP}"
 echo "Producer:         ${PRODUCER}"
@@ -190,6 +194,8 @@ BENCH_CMD=(
     --cpu-read-kernel "${CPU_READ_KERNEL}"
     --random-kernel "${RANDOM_KERNEL}"
     --pointer-chase-chains "${POINTER_CHASE_CHAINS}"
+    --pointer-chase-layout "${POINTER_CHASE_LAYOUT}"
+    --pointer-chase-chunk-size "${POINTER_CHASE_CHUNK_SIZE}"
     --allocator "${ALLOCATOR}"
     --size "${SIZE}"
     --warmup "${WARMUP}"
@@ -197,6 +203,10 @@ BENCH_CMD=(
     --random-seed "${RANDOM_SEED}"
     --output "${CSV_FILE}"
 )
+
+if [[ "${RANDOM_KERNEL}" == *chase* || "${RANDOM_KERNEL}" == "all" ]]; then
+    BENCH_CMD+=(--pointer-chase-info-output "${CSV_FILE}.pointer_chase.jsonl")
+fi
 
 case "${MODE}" in
     single_device)
@@ -316,6 +326,8 @@ single_device_time_patterns()
     echo "cpu_read_kernel=${CPU_READ_KERNEL}"
     echo "random_kernel=${RANDOM_KERNEL}"
     echo "pointer_chase_chains=${POINTER_CHASE_CHAINS}"
+    echo "pointer_chase_layout=${POINTER_CHASE_LAYOUT}"
+    echo "pointer_chase_chunk_size=${POINTER_CHASE_CHUNK_SIZE}"
     echo "omp_places=${OMP_PLACES:-}"
     echo "omp_proc_bind=${OMP_PROC_BIND:-}"
     echo "omp_dynamic=${OMP_DYNAMIC:-}"

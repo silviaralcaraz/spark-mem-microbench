@@ -50,5 +50,6 @@ bench::data_t gpu_run_access(
     uint32_t access_repeats,
     const RandomAccessPlan* random_plan,
     const GPULaunchConfig& config,
-    double* access_time_us
+    double* access_time_us,
+    double* kernel_time_us = nullptr
 );

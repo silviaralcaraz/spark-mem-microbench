@@ -1,5 +1,32 @@
 #include "gpu_access.cuh"
 
+namespace
+{
+struct KernelInterval
+{
+    cudaEvent_t start{};
+    cudaEvent_t stop{};
+
+    KernelInterval()
+    {
+        CUDA_CHECK(cudaEventCreate(&start));
+        const cudaError_t status = cudaEventCreate(&stop);
+        if (status != cudaSuccess)
+        {
+            cudaEventDestroy(start);
+            CUDA_CHECK(status);
+        }
+    }
+    ~KernelInterval()
+    {
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+    }
+    KernelInterval(const KernelInterval &) = delete;
+    KernelInterval &operator=(const KernelInterval &) = delete;
+};
+}
+
 /**
  * @brief Initialization of data using the GPU
  *
@@ -137,6 +164,7 @@ __global__ void gpu_pointer_chase_read_kernel(
     const bench::index_t *next,
     const bench::index_t *starts,
     const size_t *lengths,
+    size_t chain_offset,
     size_t chain_count,
     uint32_t access_repeats,
     bench::data_t *checksum)
@@ -147,12 +175,13 @@ __global__ void gpu_pointer_chase_read_kernel(
         return;
     }
 
-    bench::index_t index = starts[tid];
+    const size_t chain = chain_offset + tid;
+    bench::index_t index = starts[chain];
     bench::data_t local = 0;
 
     for (uint32_t repeat = 0; repeat < access_repeats; ++repeat)
     {
-        for (size_t step = 0; step < lengths[tid]; ++step)
+        for (size_t step = 0; step < lengths[chain]; ++step)
         {
             index = next[index];
             local += data[index];
@@ -171,6 +200,7 @@ __global__ void gpu_pointer_chase_write_kernel(
     const bench::index_t *next,
     const bench::index_t *starts,
     const size_t *lengths,
+    size_t chain_offset,
     size_t chain_count,
     bench::data_t *checksum)
 {
@@ -180,10 +210,11 @@ __global__ void gpu_pointer_chase_write_kernel(
         return;
     }
 
-    bench::index_t index = starts[tid];
+    const size_t chain = chain_offset + tid;
+    bench::index_t index = starts[chain];
     bench::data_t local = 0;
 
-    for (size_t step = 0; step < lengths[tid]; ++step)
+    for (size_t step = 0; step < lengths[chain]; ++step)
     {
         index = next[index];
         data[index] = static_cast<bench::data_t>(index) + 1;
@@ -353,11 +384,16 @@ bench::data_t gpu_run_access(bench::data_t *data,
                              uint32_t access_repeats,
                              const RandomAccessPlan *random_plan,
                              const GPULaunchConfig &config,
-                             double *access_time_us)
+                             double *access_time_us,
+                             double *kernel_time_us)
 {
     if (access_time_us == nullptr)
     {
         throw std::runtime_error("gpu_run_access received null access_time_us pointer");
+    }
+    if (kernel_time_us != nullptr)
+    {
+        *kernel_time_us = 0.0;
     }
 
     bench::data_t *checksum_dev = nullptr;
@@ -404,7 +440,9 @@ bench::data_t gpu_run_access(bench::data_t *data,
 
             if (plan.next.size() != n ||
                 chain_count == 0 ||
-                plan.lengths.size() != chain_count)
+                plan.lengths.size() != chain_count ||
+                plan.launch_count() == 0 ||
+                plan.chains_per_launch() > static_cast<size_t>(config.grid_size) * config.block_size)
             {
                 CUDA_CHECK(cudaFree(checksum_dev));
                 throw std::runtime_error("Pointer-chase plan does not match data size");
@@ -446,6 +484,12 @@ bench::data_t gpu_run_access(bench::data_t *data,
     CUDA_CHECK(cudaEventCreate(&stop));
 
     const uint32_t read_repeats = op == AccessOp::Read ? access_repeats : 1;
+    const bool pointer_chase = pattern == AccessPattern::Random &&
+                               random_plan->kernel == RandomKernel::PointerChase;
+    const size_t launches = pointer_chase ? random_plan->pointer_chase.launch_count() : 1;
+    const size_t workers = pointer_chase ? random_plan->pointer_chase.chains_per_launch() : 0;
+    // Event creation and all metadata copies precede the measured launch sequence.
+    std::vector<KernelInterval> intervals(launches > 1 ? launches : 0);
 
     CUDA_CHECK(cudaEventRecord(start));
 
@@ -475,18 +519,32 @@ bench::data_t gpu_run_access(bench::data_t *data,
             read_repeats,
             checksum_dev);
     }
-    else if (pattern == AccessPattern::Random &&
-             op == AccessOp::Read &&
-             random_plan->kernel == RandomKernel::PointerChase)
+    else if (pointer_chase)
     {
-        gpu_pointer_chase_read_kernel<<<config.grid_size, config.block_size>>>(
-            data,
-            next_dev,
-            starts_dev,
-            lengths_dev,
-            chain_count,
-            read_repeats,
-            checksum_dev);
+        for (size_t launch = 0; launch < launches; ++launch)
+        {
+            if (launches > 1)
+            {
+                CUDA_CHECK(cudaEventRecord(intervals[launch].start));
+            }
+            if (op == AccessOp::Read)
+            {
+                gpu_pointer_chase_read_kernel<<<config.grid_size, config.block_size>>>(
+                    data, next_dev, starts_dev, lengths_dev,
+                    launch * workers, workers, read_repeats, checksum_dev);
+            }
+            else
+            {
+                gpu_pointer_chase_write_kernel<<<config.grid_size, config.block_size>>>(
+                    data, next_dev, starts_dev, lengths_dev,
+                    launch * workers, workers, checksum_dev);
+            }
+            CUDA_CHECK(cudaGetLastError());
+            if (launches > 1)
+            {
+                CUDA_CHECK(cudaEventRecord(intervals[launch].stop));
+            }
+        }
     }
     else if (pattern == AccessPattern::Random &&
              op == AccessOp::Write &&
@@ -496,18 +554,6 @@ bench::data_t gpu_run_access(bench::data_t *data,
             data,
             indices_dev,
             n,
-            checksum_dev);
-    }
-    else if (pattern == AccessPattern::Random &&
-             op == AccessOp::Write &&
-             random_plan->kernel == RandomKernel::PointerChase)
-    {
-        gpu_pointer_chase_write_kernel<<<config.grid_size, config.block_size>>>(
-            data,
-            next_dev,
-            starts_dev,
-            lengths_dev,
-            chain_count,
             checksum_dev);
     }
     else
@@ -544,6 +590,20 @@ bench::data_t gpu_run_access(bench::data_t *data,
     CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, start, stop));
 
     *access_time_us = static_cast<double>(elapsed_ms) * 1000.0;
+
+    if (kernel_time_us != nullptr)
+    {
+        *kernel_time_us = *access_time_us;
+        if (launches > 1)
+        {
+            *kernel_time_us = 0.0;
+            for (const auto &interval : intervals)
+            {
+                CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, interval.start, interval.stop));
+                *kernel_time_us += static_cast<double>(elapsed_ms) * 1000.0;
+            }
+        }
+    }
 
     bench::data_t checksum = *checksum_dev;
 

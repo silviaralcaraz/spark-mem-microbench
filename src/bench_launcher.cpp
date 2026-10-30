@@ -1,4 +1,7 @@
 #include "bench_launcher.hpp"
+#include "pointer_chase_info.hpp"
+
+#include <chrono>
 
 namespace
 {
@@ -77,7 +80,13 @@ namespace
 
         if (exp.pointer_chase_chains > 0)
         {
-            return std::min(exp.pointer_chase_chains, n);
+            const size_t workers = std::min(exp.pointer_chase_chains, n);
+            if (access_device_for_case(exp) == AccessDevice::GPU &&
+                workers > static_cast<size_t>(gpu_config.grid_size) * gpu_config.block_size)
+            {
+                throw std::runtime_error("Pointer-chase worker count exceeds GPU launch capacity");
+            }
+            return workers;
         }
 
         if (access_device_for_case(exp) == AccessDevice::CPU)
@@ -123,7 +132,9 @@ namespace
             plan.pointer_chase = make_pointer_chase_plan(
                 n,
                 exp.random_seed,
-                default_pointer_chase_chains(exp, n, gpu_config));
+                default_pointer_chase_chains(exp, n, gpu_config),
+                exp.pointer_chase_layout,
+                exp.pointer_chase_chunk_size / sizeof(bench::data_t));
             return plan;
         }
 
@@ -178,7 +189,7 @@ namespace
 
         phase.ptr = allocate_memory(allocator, bytes);
 
-        if (allocator != MemAllocator::Malloc)
+        if (allocator != MemAllocator::Malloc && !is_host_mapping(allocator))
         {
             CUDA_CHECK(cudaDeviceSynchronize());
         }
@@ -190,7 +201,7 @@ namespace
         return phase;
     }
 
-    static double free_phase(MemAllocator allocator, void *&raw_ptr)
+    static double free_phase(MemAllocator allocator, void *&raw_ptr, size_t bytes)
     {
         if (raw_ptr == nullptr)
         {
@@ -199,10 +210,10 @@ namespace
 
         double f0 = now_us();
 
-        free_memory(allocator, raw_ptr);
+        free_memory(allocator, raw_ptr, bytes);
         raw_ptr = nullptr;
 
-        if (allocator != MemAllocator::Malloc)
+        if (allocator != MemAllocator::Malloc && !is_host_mapping(allocator))
         {
             CUDA_CHECK(cudaDeviceSynchronize());
         }
@@ -487,7 +498,8 @@ namespace
                                               uint32_t access_repeats,
                                               const GPULaunchConfig &gpu_config,
                                               double *access_time_us,
-                                              const RandomAccessPlan *random_plan)
+                                              const RandomAccessPlan *random_plan,
+                                              double *kernel_time_us)
     {
 
 
@@ -499,7 +511,8 @@ namespace
             access_repeats,
             random_plan,
             gpu_config,
-            access_time_us);
+            access_time_us,
+            kernel_time_us);
     }
 
     static void run_producer_phase(bench::data_t *data,
@@ -539,7 +552,8 @@ namespace
                                           TouchMode touch_mode,
                                           const GPULaunchConfig &gpu_config,
                                           double *access_time_us,
-                                          const RandomAccessPlan *random_plan)
+                                          const RandomAccessPlan *random_plan,
+                                          double *kernel_time_us = nullptr)
     {
         if (exp.mode == ExperimentMode::ProducerConsumer)
         {
@@ -633,7 +647,8 @@ namespace
                 exp.access_repeats,
                 gpu_config,
                 access_time_us,
-                random_plan);
+                random_plan,
+                kernel_time_us);
         }
 
         throw std::runtime_error("Unsupported access device");
@@ -719,6 +734,8 @@ namespace
                   << "cpu_read_kernel=" << cpu_read_kernel_to_string(exp.cpu_read_kernel) << ","
                   << "random_kernel=" << random_kernel_to_string(exp.random_kernel) << ","
                   << "pointer_chase_chains=" << exp.pointer_chase_chains << ","
+                  << "pointer_chase_layout=" << pointer_chase_layout_to_string(exp.pointer_chase_layout) << ","
+                  << "pointer_chase_chunk_size=" << exp.pointer_chase_chunk_size << ","
                   << access_label_for_case(exp) << ","
                   << touch_mode_to_string(touch_mode_for_case(exp)) << ","
                   << managed_policy_to_string(managed_policy_for_case(exp)) << ","
@@ -916,6 +933,9 @@ BenchmarkRow run_one(const ExperimentCase &exp,
             row.cache_flush_time_us = preparation.cache_flush_time_us;
             row.prefetch_time_us = preparation.prefetch_time_us;
 
+            if (is_host_mapping(exp.allocator))
+                row.mapping_before = inspect_host_mapping(data, size.n_bytes);
+
             /* ACCESS: cpu/gpu read/write seq/random */
             row.checksum = run_access_phase(
                 data,
@@ -926,7 +946,24 @@ BenchmarkRow run_one(const ExperimentCase &exp,
                 touch_mode,
                 gpu_config,
                 &row.access_time_us,
-                random_plan);
+                random_plan,
+                &row.pointer_chase_kernel_time_us);
+
+            if (is_host_mapping(exp.allocator))
+                row.mapping_after = inspect_host_mapping(data, size.n_bytes);
+
+            if (device == AccessDevice::GPU && exp.random_kernel == RandomKernel::PointerChase)
+            {
+                const uint64_t count = size.n_elements;
+                const uint64_t sum = count % 2 == 0
+                                         ? (count / 2) * (count + 1)
+                                         : count * ((count + 1) / 2);
+                const uint32_t repeats = exp.single_device.op == AccessOp::Read ? exp.access_repeats : 1;
+                if (row.checksum != sum * repeats)
+                {
+                    throw std::runtime_error("GPU pointer-chase checksum mismatch");
+                }
+            }
 
             /* BANDWIDTH CALCULATION */
             row.bandwidth_gb_s = compute_bandwidth_gb_s(
@@ -938,7 +975,7 @@ BenchmarkRow run_one(const ExperimentCase &exp,
         /* DEALLOCATION */
         row.free_time_us = free_phase(
             exp.allocator,
-            raw_ptr);
+            raw_ptr, size.n_bytes);
     }
     catch (const std::exception &e)
     {
@@ -948,7 +985,7 @@ BenchmarkRow run_one(const ExperimentCase &exp,
         {
             try
             {
-                free_phase(exp.allocator, raw_ptr);
+                free_phase(exp.allocator, raw_ptr, size.n_bytes);
             }
             catch (...)
             {
@@ -968,12 +1005,50 @@ void run_benchmark(const BenchmarkConfig &config)
 {
     auto cases = generate_experiment_cases(config);
 
+    // Validate hardware-dependent limits even for --dry-run, before building graphs.
+    for (const auto &exp : cases)
+    {
+        if (is_host_mapping(exp.allocator))
+        {
+            int supported = 0;
+            CUDA_CHECK(cudaDeviceGetAttribute(&supported, cudaDevAttrPageableMemoryAccess, 0));
+            if (!supported)
+                throw std::runtime_error("mmap GPU access requires pageable memory access support");
+        }
+        if (exp.random_kernel == RandomKernel::PointerChase &&
+            access_device_for_case(exp) == AccessDevice::GPU)
+        {
+            default_pointer_chase_chains(exp, exp.size_bytes / sizeof(bench::data_t),
+                                         make_gpu_launch_config());
+        }
+    }
+
     // Just to check the config and print the plan (no running).
     if (config.dry_run)
     {
         print_dry_run_plan(config, cases);
         return;
     }
+
+    std::string info_path = config.pointer_chase_info_output;
+    if (info_path.empty() && (config.pointer_chase_layout != PointerChaseLayout::Global ||
+        std::any_of(config.allocators.begin(), config.allocators.end(), is_host_mapping)))
+    {
+        info_path = config.output_csv + ".pointer_chase.jsonl";
+    }
+    if (info_path == config.output_csv)
+    {
+        throw std::runtime_error("Pointer-chase diagnostics and CSV must use different paths");
+    }
+    std::ofstream info;
+    if (!info_path.empty())
+    {
+        // Append so application-replay profiling retains each process's diagnostics.
+        info.open(info_path, std::ios::app);
+        if (!info) throw std::runtime_error("Could not open pointer-chase diagnostics: " + info_path);
+    }
+    const std::string execution_id = std::to_string(
+        std::chrono::system_clock::now().time_since_epoch().count());
 
     std::ofstream csv(config.output_csv);
 
@@ -1058,6 +1133,14 @@ void run_benchmark(const BenchmarkConfig &config)
                 index_generation_error);
 
             write_csv_row(csv, row);
+            if (info.is_open() && exp.mode == ExperimentMode::SingleDevice &&
+                exp.single_device.device == AccessDevice::GPU &&
+                exp.random_kernel == RandomKernel::PointerChase)
+            {
+                write_pointer_chase_info(info, execution_id, current_run, exp, row,
+                                          random_plan.pointer_chase);
+                if (!info) throw std::runtime_error("Could not write pointer-chase diagnostics");
+            }
 
             if (config.verbose)
             {
@@ -1070,4 +1153,8 @@ void run_benchmark(const BenchmarkConfig &config)
 
     std::cout << "\nResults written to: " << config.output_csv << '\n'
               << std::flush;
+    if (!info_path.empty())
+    {
+        std::cout << "Pointer-chase diagnostics: " << info_path << '\n';
+    }
 }

@@ -500,7 +500,7 @@ def plot_by_repeat_figures(df: pd.DataFrame, output_dir: Path) -> int:
 
 
 def group_title(key: tuple) -> str:
-    device, pattern, allocator, random_kernel, chains, cpu_threads, touch, policy, cpu_read_kernel = key
+    device, pattern, random_kernel, chains, allocator, cpu_threads, touch, policy, cpu_read_kernel = key
     title = f"{device} {pretty_pattern(pattern)} - {allocator}"
     suffix = compact_title([
         ("threads", str(int(cpu_threads))),
@@ -516,7 +516,7 @@ def group_title(key: tuple) -> str:
 
 
 def group_filename(key: tuple) -> str:
-    device, pattern, allocator, random_kernel, chains, cpu_threads, touch, policy, cpu_read_kernel = key
+    device, pattern, random_kernel, chains, allocator, cpu_threads, touch, policy, cpu_read_kernel = key
     return "_".join(
         sanitize_filename(value)
         for value in [
