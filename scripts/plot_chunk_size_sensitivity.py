@@ -73,7 +73,6 @@ def plot_paper(rows, sizes, args):
             ax.grid(True, which="major", color="0.87", linewidth=0.45)
     axes[0, 0].set_ylabel("Read", fontsize=9, labelpad=4)
     axes[1, 0].set_ylabel("Write", fontsize=9, labelpad=4)
-    fig.supylabel("Effective bandwidth (GB/s)", x=0.007, y=0.58, fontsize=9)
     fig.supxlabel("Buffer size (GiB)", y=0.015, fontsize=9)
     fig.legend(handles=handles, labels=[a[1] for a in ALLOCATORS], ncol=5,
                loc="upper center", bbox_to_anchor=(0.51, 0.995), frameon=True,
@@ -81,6 +80,8 @@ def plot_paper(rows, sizes, args):
                fontsize=7.7, handlelength=1.4, handletextpad=0.35, columnspacing=0.9)
     fig.subplots_adjust(left=0.085, right=0.995, top=0.80, bottom=0.15,
                         hspace=0.14, wspace=0.12)
+    rows_center = (axes[0, 0].get_position().y1 + axes[1, 0].get_position().y0) / 2
+    fig.supylabel("Effective bandwidth (GB/s)", x=0.007, y=rows_center, fontsize=9)
     args.output_prefix.parent.mkdir(parents=True, exist_ok=True)
     caption = ("Median effective GPU payload bandwidth for pointer-chase reads (top) and "
                "writes (bottom), across five allocators and 1–32 GiB buffers. "
