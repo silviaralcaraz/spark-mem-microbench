@@ -179,6 +179,86 @@ REPETITIONS=30 \
 ./scripts/run_microbench.sh
 ```
 
+## Random-access Controls
+
+Select the random implementation with `RANDOM_KERNEL=shuffle`,
+`RANDOM_KERNEL=pointer_chase`, or `RANDOM_KERNEL=all`. Pointer-chase chain
+count defaults to `auto` (CPU threads on CPU cases; launch geometry and a
+minimum useful chain length on GPU cases) and can be overridden with
+`POINTER_CHASE_CHAINS=N`.
+
+GPU single-device pointer chasing also accepts `POINTER_CHASE_LAYOUT=global`,
+`chunked_concurrent`, or `chunked_serial` and `POINTER_CHASE_CHUNK_SIZE=256MiB`.
+Chunked layouts require an explicit worker count.
+
+Experimental `ALLOCATOR=mmap_small` and `ALLOCATOR=mmap_thp` compare dedicated
+host mappings with small-page advice versus a huge-page request. They are
+excluded from `all`.
+
+## Explicit-copy Buffer Preparation
+
+Explicit-copy experiments now run all three buffer modes by default. Select one
+or a comma-separated list with `--copy-buffer-mode cold,pretouched,pinned` (or
+`all`). This option is independent of `--touch`, which selects single-device
+experiments.
+
+```bash
+./build/cuda_memory_bench --mode explicit_copy \
+  --copy-direction h2d,d2h,roundtrip \
+  --copy-buffer-mode all --size 256MiB,1GiB \
+  --warmup 5 --repetitions 30 --output results/copy_modes.csv
+```
+
+| Mode | Host buffers | H2D device destination | D2H host destination |
+|---|---|---|---|
+| `cold` | Fresh pageable anonymous mappings | Newly allocated, untouched by benchmark | Newly mapped, untouched |
+| `pretouched` | Fresh pageable anonymous mappings | Fully zeroed and synchronized before timing | Fully zeroed before timing |
+| `pinned` | `cudaMallocHost`, released with `cudaFreeHost` | Fully zeroed and synchronized before timing | Fully zeroed before timing |
+
+Sources always contain initialized data before copying: CPU writes the H2D
+source; a synchronized GPU kernel writes the standalone D2H source.
+`--cpu-threads` (launcher: `CPU_THREADS`) controls host source initialization and
+host destination pre-touching in every copy direction. It also identifies each
+case in the CSV and summary. Cold destinations remain untouched;
+device initialization stays on the GPU. Set `OMP_DYNAMIC=FALSE` to disable
+OpenMP dynamic team resizing when requesting an exact initialization team size. Cold means
+**first copy into an untouched destination**, not an uninitialized source or a
+flushed cache. Pageable buffers use `mmap`/`munmap` in both treatments rather than
+`malloc`/`free`, so heap reuse cannot silently pre-populate a cold host destination.
+The OS selects the default page policy for both pageable treatments.
+
+Every repetition, including warmups, allocates and frees its own buffers. A fresh
+`cudaMalloc` destination is untouched by benchmark code, but CUDA may commit or
+reuse physical memory during allocation; the cold H2D case does not guarantee
+that physical page allocation is deferred until the copy. Pinned allocation may
+populate pages during `alloc_time_us`.
+
+Each direction retains wall-clock timing around `cudaMemcpy` followed by
+`cudaDeviceSynchronize`. Allocation, source initialization, destination
+pre-touching, and checksum reads are outside the copy timers. Preparation is
+reported in `initialization_time_us`; for `h2d_gpu_read`, CPU source production
+remains in `producer_time_us` and destination preparation is outside its pipeline
+timer.
+
+Roundtrip runs H2D then D2H with separate host source and destination buffers.
+In cold mode, both copy destinations start untouched; D2H reads the device data
+just written by H2D. Its `access_time_us` is the sum of both copy times, and its
+bandwidth counts `2 * size_bytes`.
+
+The appended CSV column `copy_buffer_mode` identifies the treatment; other
+experiment families use `not_applicable`. The `allocator` column continues to
+identify the device allocation (`cudaMalloc`), while `touch_mode` is `cold` for
+the cold treatment and `warm` otherwise. Summaries, bandwidth plots, and raw
+campaign merging keep buffer modes separate. Older explicit-copy CSVs without
+this column are labeled `legacy` because their preparation was asymmetric.
+
+With the launcher:
+
+```bash
+MODE=explicit_copy COPY_DIRECTION=h2d,d2h,roundtrip COPY_BUFFER_MODE=all \
+  SIZE=256MiB,1GiB ./scripts/run_microbench.sh
+```
+
 ## Environment Variables
 
 General controls:
@@ -266,6 +346,7 @@ Explicit-copy filters:
 
 ```text
 COPY_DIRECTION   h2d,d2h,roundtrip,h2d_gpu_read,all
+COPY_BUFFER_MODE cold,pretouched,pinned,all (default: all)
 SIZE             all, one size, or a comma-separated list
 ```
 
@@ -282,7 +363,7 @@ Important rules:
 - Read experiments are warm-only; cold read cases are skipped.
 - Managed prefetch policies are only generated for `cudaMallocManaged`.
 - Non-managed allocators use non-managed policy labels.
-- Explicit-copy baselines use `cudaMalloc`, GPU endpoint, warm touch mode, and `not_applicable` managed policy.
+- Explicit-copy baselines use `cudaMalloc`, a GPU endpoint, and `not_applicable` managed policy. `copy_buffer_mode` determines the preparation treatment; `touch_mode` is `cold` for cold buffers and `warm` otherwise.
 
 ## CSV Notes
 
@@ -310,7 +391,7 @@ memory metadata columns
 
 The `experiment_mode` column is the preferred way to identify the experiment family.
 
-`cpu_threads` records the CPU worker thread count for CPU operations. In producer-consumer cases, it applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU. A value of `0` means the thread-count dimension is not applicable, for example GPU-only or explicit-copy cases.
+`cpu_threads` records the CPU worker thread count for CPU operations. In producer-consumer cases, it applies to the CPU producer for CPU->GPU and the CPU consumer for GPU->CPU. A value of `0` means the thread-count dimension is not applicable, for example GPU-only single-device cases. In explicit-copy cases, `cpu_threads` controls host source initialization and destination pre-touching.
 
 `access_repeats` records repeated measured accesses inside one single-device read experiment. Writes, producer-consumer cases, and explicit-copy baselines use `1`. Bandwidth is computed with `size_bytes * access_repeats` for these repeated reads.
 
@@ -489,12 +570,3 @@ RANDOM_SEED=12345 ./scripts/run_campaigns.sh
 RANDOM_SEED=67890 ./scripts/run_campaigns.sh
 RANDOM_SEED=42 ./scripts/run_campaigns.sh
 ```
-
-### Explicit-copy buffer modes
-
-Set `COPY_BUFFER_MODE=all` (default), `cold`, `pretouched`, `pinned`, or a
-comma-separated list when `MODE=explicit_copy` or `MODE=all`. The launcher passes
-this as `--copy-buffer-mode` and records it in metadata. See the root README's
-"Explicit-copy buffer preparation" section for allocation and timing semantics.
-The summary and bandwidth plots retain the `copy_buffer_mode` dimension, and raw
-campaign merges include it in row identity.

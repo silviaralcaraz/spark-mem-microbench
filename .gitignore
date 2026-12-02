@@ -1,9 +1,4 @@
-# Ignore build artifacts and results
-/results/
-/schemas/
-/figures/
-/output/
-/doc/
+# Ignore build artifacts
 /build/
 /bin/
 /obj/
@@ -16,8 +11,7 @@
 /*.exe
 /*.log
 /*.tmp
-/*.cache    
-tmp    
+/*.cache
 
 # Ignore IDE and editor files
 /.vscode/
@@ -27,3 +21,11 @@ tmp
 /venv/
 /.venv/
 __pycache__/
+
+# Ignore temp files/results/docs
+tmp
+/results/
+/local-notes/
+/schemas/
+/figures/
+/output/
